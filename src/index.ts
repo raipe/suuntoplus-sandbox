@@ -13,3 +13,24 @@ export {
   type MemoryStats,
   type SourceKind,
 } from './engine/engine.ts';
+export {
+  App,
+  type AppOptions,
+  type CallbackStats,
+  type Checkpoint,
+  type MemoryReport,
+} from './runtime/app.ts';
+export {
+  CALLBACKS,
+  callbacksFromMask,
+  readFea,
+  type CallbackName,
+  type FeaPackage,
+  type Manifest,
+  type ManifestInput,
+  type ManifestOutput,
+} from './runtime/fea.ts';
+export { type LogEntry, type LogKind } from './runtime/natives.ts';
+export { AppStorage } from './runtime/storage.ts';
+export { readZip } from './runtime/zip.ts';
+export { runDefaultScenario, type ScenarioOptions, type ScenarioResult } from './runtime/scenario.ts';

@@ -136,6 +136,10 @@ export class Engine {
   private readonly hostFunctions: HostFunction[] = [];
   private readonly statsPtr: number;
   private disposed = false;
+  /** Host functions currently running (nested calls count). */
+  private hostDepth = 0;
+  /** References to release once no host function is running (see releaseLater). */
+  private readonly deferred: JsRef[] = [];
 
   private constructor(m: EngineModule, variant: EngineVariant) {
     this.m = m;
@@ -248,6 +252,18 @@ export class Engine {
     if (ref.id !== 0) this.m._engine_release(ref.id);
   }
 
+  /**
+   * Releases a reference once the current host function has returned and the engine has taken its
+   * result. For a host function that returns a reference it does not keep, such as a freshly
+   * evaluated object. Outside host functions this releases immediately.
+   */
+  releaseLater(ref: JsRef): void {
+    this.check();
+    this.own(ref);
+    if (this.hostDepth === 0) this.release(ref);
+    else this.deferred.push(ref);
+  }
+
   /** Runs a full garbage collection (twice, so that finalized objects are freed too). */
   gc(): void {
     this.check();
@@ -340,11 +356,27 @@ export class Engine {
       throw new JsError(name, r.string());
     } finally {
       this.m._engine_free(ptr);
+      if (this.hostDepth === 0) this.drainDeferred();
+    }
+  }
+
+  private drainDeferred(): void {
+    for (let ref = this.deferred.pop(); ref; ref = this.deferred.pop()) {
+      if (ref.id !== 0) this.m._engine_release(ref.id);
     }
   }
 
   /** Called by the engine when engine code calls a host function. Returns a result block or 0. */
   private hostCall(id: number, ptr: number, len: number): number {
+    this.hostDepth++;
+    try {
+      return this.hostCallInner(id, ptr, len);
+    } finally {
+      this.hostDepth--;
+    }
+  }
+
+  private hostCallInner(id: number, ptr: number, len: number): number {
     let w = this.writer();
     w.u32(0);
     try {

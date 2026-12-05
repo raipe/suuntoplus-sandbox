@@ -1,0 +1,22 @@
+{
+  "name": "Counter",
+  "version": "1.0",
+  "author": "suuntoplus-sandbox tests",
+  "description": "Test app: inputs, outputs, callbacks, localStorage, evalFile",
+  "type": "feature",
+  "usage": "workout",
+  "modificationTime": 1796500000,
+  "in": [
+    { "name": "utc", "source": "Dev/Time", "type": "subscribe" },
+    { "name": "hr", "source": "Activity/Move/-1/HeartRate/Current", "type": "subscribe" }
+  ],
+  "out": [
+    { "name": "ticks" },
+    { "name": "maxHr" },
+    { "name": "laps" },
+    { "name": "lastEvent" },
+    { "name": "visits" },
+    { "name": "extSum" }
+  ],
+  "template": [{ "name": "t.html" }]
+}

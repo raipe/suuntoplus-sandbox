@@ -1,11 +1,57 @@
 # suuntoplus-sandbox
 
 Runs built SuuntoPlus apps (`.fea`) in the watch's JavaScript engine, Duktape 2.7.0 compiled to WebAssembly,
-and measures their memory. Usable from TypeScript (tests, simulators) and, later, as a command.
+and measures their memory. Usable from TypeScript (tests, simulators) and as a command.
 
 **Unofficial.** Not affiliated with or endorsed by Suunto. SuuntoPlus is a trademark of Suunto.
 
-Status: early development. The engine layer works; running `.fea` apps is next. See [PLAN.md](PLAN.md).
+Status: early development. Apps load and run their callbacks; resources, templates and BLE are not simulated
+yet. See [PLAN.md](PLAN.md).
+
+## Command line
+
+```
+npx suuntoplus-sandbox app.fea --ticks 60 --input hr=140
+```
+
+Runs the app (a `.fea`, or `.dev` for device apps, as built by the SuuntoPlus Editor) through onLoad,
+onExerciseStart, getUserInterface, 60 × evaluate, onExerciseEnd and getSummaryOutputs, and prints:
+
+- memory at checkpoints: bytes held after GC, the peak since the previous checkpoint, the largest single block
+- per callback: calls, errors, peak, largest block, allocations
+- growth per tick over the second half of the run (a leak indicator)
+- outputs, trace/systemEvent output, and the watch functions the app called that are not simulated yet
+
+All figures are above the baseline (the engine and the watch's native functions). `--memory-limit <bytes>` runs
+with a heap budget; `--json <file>` writes everything as JSON. `--help` lists all options.
+
+## App API
+
+```ts
+import { App } from 'suuntoplus-sandbox';
+
+const app = await App.load('app.fea', { inputs: { hr: 120 }, memoryLimit: 32 * 1024 });
+app.call('onLoad');
+app.call('onExerciseStart');
+for (let t = 0; t < 60; t++) {
+  app.setInput('hr', 120 + (t % 20));
+  app.tick(); // evaluate
+}
+app.call('onEvent', 1);
+console.log(app.outputs(), app.checkpoint('steady'), app.memory().callbacks.evaluate);
+app.dispose();
+```
+
+- `App.load` takes a path, bytes, or a package from `readFea`. Options: `variant`, `memoryLimit` (app bytes
+  above the baseline), `inputs`, `storage` (over `data.jsn`).
+- `call(callback, eventId?)` runs a callback through the minified dispatcher, only if main.js implements it.
+- `setInput`/`getInput`/`getOutput`/`outputs()` use manifest names. `app.storage` is the localStorage.
+- `checkpoint(label)` and `memory()` give the figures the command prints. `app.log` has trace/systemEvent
+  output, callback errors and calls to functions that are not simulated yet.
+- `runDefaultScenario(app, { ticks })` is the command's scenario.
+
+Simulated so far: `localStorage` (`getItem`, `setItem`, `getObject`, `setObject`), `evalFile`, `trace`,
+`systemEvent`. The other functions of the SuuntoPlus reference, and `$`, are stubs that log the call.
 
 ## Engine API
 
@@ -54,6 +100,9 @@ npm run build-wasm
 ```
 
 Versions are pinned in `scripts/versions.mjs`; CI rebuilds `wasm/` and fails if it differs from the committed files.
+
+Test apps are in `test/apps/`; their built packages in `test/fixtures/` are committed. After changing a test app,
+rebuild them with `npm run build-fixtures` (needs the SuuntoPlus Editor extension in VS Code).
 
 ## License
 

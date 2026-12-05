@@ -1,3 +1,5 @@
 * text=auto eol=lf
 # Build output: committed as is, compared byte for byte in CI.
 wasm/** -text
+*.fea binary
+*.dev binary

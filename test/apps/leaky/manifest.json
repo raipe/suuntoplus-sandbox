@@ -1,0 +1,11 @@
+{
+  "name": "Leaky",
+  "version": "1.0",
+  "author": "suuntoplus-sandbox tests",
+  "description": "Test app: keeps more memory on every evaluate",
+  "type": "feature",
+  "usage": "workout",
+  "modificationTime": 1796500000,
+  "out": [{ "name": "n" }],
+  "template": [{ "name": "t.html" }]
+}

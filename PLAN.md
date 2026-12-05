@@ -95,9 +95,9 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
 ## Milestones
 
 1. **Engine** (done 2026-12-06): `native/engine.c`, `src/engine/`, tests, CI with a reproducibility check of `wasm/`.
-2. **Load and run a `.fea`**: zip reader, manifest, dispatcher, `_`, callbacks, inputs/outputs, checkpoints,
-   CLI default scenario. Check with the Editor examples and the local apps.
-3. **Resources and natives**: `$`, localStorage + `data.jsn`, `evalFile`, timers, trace/systemEvent; resource
+2. **Load and run a `.fea`** (done 2026-12-06): zip reader, manifest, dispatcher, `_`, callbacks, inputs/outputs,
+   checkpoints, localStorage + `data.jsn`, `evalFile`, logged stubs for other natives, CLI default scenario.
+3. **Resources and natives**: `$`, timers, `translate`/`formatValue`, input values from resources; resource
    catalogue with default values. Template scripts from `t.xml` compiled and run without UI, so their memory counts.
 4. **Memory detail**: heap-walk breakdown, largest blocks, churn per tick, leak slope, budget mode.
 5. **Calibration**: compare with numbers from a real watch (logs, memory-pool resources).
@@ -108,6 +108,10 @@ Later: BLE (`appConn`), accelerometer.
 
 - **Built wasm is committed** (`wasm/`), so installing from GitHub needs no toolchain. Emscripten 7.0.3 and
   Duktape 2.7.0 are pinned in `scripts/versions.mjs`; CI checks the committed files match a clean build (2026-12-06).
+- **Test apps are our own** (`test/apps/`), built into committed `.fea` fixtures with the Editor's build
+  library (`npm run build-fixtures`), so tests need no Editor (2026-12-06).
+- **Runtime assumptions** (2026-12-06): inputs and outputs start as 0; main.js's outer function is dropped after
+  it returns the dispatcher; `_` keeps its identity; growth per tick is measured over the second half of a run.
 - **Node 22+** (2026-12-06): 18 and 20 are end of life; 22 runs the TypeScript tests directly.
 
 - **Template scripts** are compiled and run (without UI) so their memory is counted (2026-12-06).
@@ -128,6 +132,21 @@ natively for 64-bit.
 
 - `Uint8Array(4000)` costs exactly 4,068 B in lowmem, the same as matram's Race S measurement.
 - The 0.64-0.73 ratios match the 0.66-0.74 that sp-mem reports for its 32-bit estimate.
+
+Built packages (shipped, minified main.js), default scenario, lowmem, 2026-12-06. Bytes above the baseline.
+
+| App | main.js | loaded | steady | highest peak |
+|---|---|---|---|---|
+| sky-map | 1,490 B | 3,973 | 4,365 | 13,410 (first evaluate: evalFile of the ephemeris) |
+| cgm | 837 B | 2,455 | 2,455 | 7,393 (evaluate; garbage piles up between ticks) |
+| GlucoseTrace | 4,131 B | 12,931 | 13,137 | 19,746 (onLoad) |
+
+Findings to follow up:
+- **GC timing matters.** The cgm app holds 2.5 KB but its peak climbs to 7.4 KB because garbage from each tick
+  waits for Duktape's voluntary GC. Whether the firmware forces a GC between callbacks is unknown (milestone 5).
+- **Engine blocks in "largest block".** evaluate's ~1 KB largest block is likely the value stack growing, not app
+  data. Milestone 4 should separate engine blocks from app blocks.
+- Device apps (`.dev`) load, but need `appConn` (BLE) to do anything.
 
 ## Open questions
 
