@@ -1,0 +1,34 @@
+{
+  "name": "suuntoplus-sandbox",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Runs built SuuntoPlus apps (.fea) in the watch's JavaScript engine, compiled to WebAssembly, and measures their memory. Unofficial.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=18"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "suuntoplus-sandbox": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "wasm"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}
