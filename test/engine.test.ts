@@ -1,0 +1,275 @@
+import assert from 'node:assert/strict';
+import { after, before, describe, it } from 'node:test';
+import { Engine, JsError, JsRef, type EngineVariant } from '../src/index.ts';
+
+for (const variant of ['lowmem', 'default'] as EngineVariant[]) {
+  describe(`Engine (${variant})`, () => {
+    let engine: Engine;
+    before(async () => {
+      engine = await Engine.create({ variant });
+    });
+    after(() => engine.dispose());
+
+    describe('layout', () => {
+      it('is a 32-bit build with packed 8-byte values, like the watch', () => {
+        const l = engine.layout();
+        assert.equal(l.duktape, 20700);
+        assert.equal(l.ptr, 4);
+        assert.equal(l.tval, 8);
+        assert.equal(l.packedTval, true);
+      });
+    });
+
+    describe('values', () => {
+      it('round-trips every value type', () => {
+        const value = {
+          u: undefined,
+          n: null,
+          t: true,
+          f: false,
+          num: -1.5,
+          nan: NaN,
+          inf: -Infinity,
+          s: 'äö €',
+          a: [1, 'x', [null]],
+          o: { nested: { deep: 1 } },
+          b: new Uint8Array([0, 1, 255]),
+        };
+        const identity = engine.evaluate('(function (v) { return v; })', { kind: 'expression', asRef: true }) as JsRef;
+        assert.deepEqual(engine.call(identity, [value]), value);
+        identity.release();
+      });
+
+      it('passes a Uint8Array as a Uint8Array', () => {
+        const fn = engine.evaluate('(function (b) { return [b instanceof Uint8Array, b.length, b[2]]; })', {
+          kind: 'expression',
+          asRef: true,
+        }) as JsRef;
+        assert.deepEqual(engine.call(fn, [new Uint8Array([7, 8, 9])]), [true, 3, 9]);
+        fn.release();
+      });
+
+      it('returns functions as references', () => {
+        const fn = engine.evaluate('(function () { return 42; })', { kind: 'expression' });
+        assert.ok(fn instanceof JsRef);
+        assert.equal(engine.call(fn), 42);
+        fn.release();
+      });
+
+      it('rejects values it cannot copy', () => {
+        assert.throws(() => engine.set(engine.global, 'x', new Date() as never), TypeError);
+        const cyclic: Record<string, unknown> = {};
+        cyclic.self = cyclic;
+        assert.throws(() => engine.set(engine.global, 'x', cyclic as never), RangeError);
+      });
+    });
+
+    describe('evaluate', () => {
+      it('runs a program and returns its completion value', () => {
+        assert.equal(engine.evaluate('var a = 1; a + 1;'), 2);
+      });
+
+      it('compiles a function body and returns the function', () => {
+        const outer = engine.evaluate('var n = 0; return function (d) { n += d; return n; };', {
+          kind: 'functionBody',
+        }) as JsRef;
+        const inner = engine.call(outer, [], { asRef: true }) as JsRef;
+        assert.equal(engine.call(inner, [2]), 2);
+        assert.equal(engine.call(inner, [3]), 5);
+        outer.release();
+        inner.release();
+      });
+
+      it('evaluates an expression', () => {
+        assert.deepEqual(engine.evaluate('[1, 2].concat([3])', { kind: 'expression' }), [1, 2, 3]);
+      });
+
+      it('throws syntax errors as JsError', () => {
+        assert.throws(() => engine.evaluate('var = ;'), (e: unknown) => e instanceof JsError && e.jsName === 'SyntaxError');
+      });
+
+      it('throws runtime errors as JsError', () => {
+        assert.throws(() => engine.evaluate('null.x'), (e: unknown) => e instanceof JsError && e.jsName === 'TypeError');
+        assert.throws(() => engine.evaluate('throw "plain"'), /plain/);
+      });
+    });
+
+    describe('references', () => {
+      it('reads and writes properties by reference', () => {
+        const arr = engine.evaluate('globalThis.io = [1, 2, 3]; io', { asRef: true }) as JsRef;
+        engine.set(arr, 1, 20);
+        assert.equal(engine.get(arr, 1), 20);
+        assert.deepEqual(engine.evaluate('io'), [1, 20, 3]);
+        arr.release();
+      });
+
+      it('returns primitives by value even with asRef', () => {
+        assert.equal(engine.evaluate('7', { asRef: true }), 7);
+      });
+
+      it('rejects a released reference', () => {
+        const ref = engine.evaluate('({})', { kind: 'expression', asRef: true }) as JsRef;
+        ref.release();
+        assert.throws(() => engine.get(ref, 'x'), JsError);
+      });
+
+      it('rejects references from another engine', async () => {
+        const other = await Engine.create({ variant });
+        assert.throws(() => engine.get(other.global, 'x'), TypeError);
+        other.dispose();
+      });
+    });
+
+    describe('host functions', () => {
+      it('receives arguments and returns values', () => {
+        engine.defineFunction(engine.global, 'hostAdd', (a, b) => (a as number) + (b as number));
+        assert.equal(engine.evaluate('hostAdd(2, 3)'), 5);
+      });
+
+      it('raises host exceptions in the engine with their type', () => {
+        engine.defineFunction(engine.global, 'hostFail', () => {
+          throw new RangeError('too big');
+        });
+        assert.equal(
+          engine.evaluate('try { hostFail(); "no" } catch (e) { (e instanceof RangeError) + ":" + e.message }'),
+          'true:too big',
+        );
+      });
+
+      it('can call back into the engine (re-entrancy)', () => {
+        engine.defineFunction(engine.global, 'hostApply', (fn, x) => {
+          const r = engine.call(fn as JsRef, [x]);
+          (fn as JsRef).release();
+          return r;
+        });
+        assert.equal(engine.evaluate('hostApply(function (v) { return hostApply(function (w) { return w * 2; }, v) + 1; }, 5)'), 11);
+      });
+
+      it('installs on any object', () => {
+        const obj = engine.evaluate('globalThis.$ = {}; $', { asRef: true }) as JsRef;
+        engine.defineFunction(obj, 'get', (path) => `value of ${path}`);
+        assert.equal(engine.evaluate('$.get("/Dev/Time")'), 'value of /Dev/Time');
+        obj.release();
+      });
+    });
+
+    describe('engine behaviour', () => {
+      it('passes sanity checks for NaN boxing, typed arrays, errors and recursion', () => {
+        const source = `
+          (function () {
+            var fails = [];
+            function eq(name, got, want) { if (got !== want) fails.push(name + ': ' + got); }
+            var nan = 0 / 0;
+            eq('NaN', nan === nan, false);
+            eq('NaN in array', isNaN([1, nan][1]), true);
+            var f = new Float32Array(1); f[0] = nan; eq('Float32Array NaN', isNaN(f[0]), true);
+            eq('-0', 1 / -0, -Infinity);
+            eq('float math', Math.round(Math.sin(1.2345) * 1e9), 943983324);
+            eq('int overflow', 0x7fffffff + 1, 2147483648);
+            eq('JSON', JSON.stringify(JSON.parse('{"a":[1,2.5,"x",null,true]}')), '{"a":[1,2.5,"x",null,true]}');
+            var caught = 0;
+            for (var i = 0; i < 100; i++) { try { null.x; } catch (e) { caught++; } }
+            eq('try/catch', caught, 100);
+            function depth(n) { return n === 0 ? 0 : 1 + depth(n - 1); }
+            eq('recursion', depth(500), 500);
+            try { (function r() { r(); })(); fails.push('no stack overflow'); } catch (e) { eq('overflow', e instanceof RangeError, true); }
+            return fails.join('; ');
+          })()`;
+        assert.equal(engine.evaluate(source, { kind: 'expression' }), '');
+      });
+    });
+  });
+}
+
+describe('memory', () => {
+  it('counts Uint8Array(4000) at 4,068 bytes (lowmem), as measured on a Race S', async () => {
+    const engine = await Engine.create();
+    engine.evaluate('var keep = null;'); // the global variable itself costs bytes; create it first
+    engine.gc();
+    const before = engine.stats().live;
+    engine.evaluate('keep = new Uint8Array(4000);');
+    engine.gc();
+    assert.equal(engine.stats().live - before, 4068);
+    engine.evaluate('keep = null;');
+    engine.gc();
+    assert.equal(engine.stats().live, before);
+    engine.dispose();
+  });
+
+  it('tracks peak and largest request, and resets them', async () => {
+    const engine = await Engine.create();
+    engine.resetPeak();
+    const base = engine.stats();
+    engine.evaluate('(function () { var t = new Uint8Array(10000); })();');
+    engine.gc();
+    const s = engine.stats();
+    assert.ok(s.peak - base.live >= 10000);
+    assert.ok(s.largestRequest >= 10000);
+    assert.ok(s.live - base.live < 1000);
+    engine.resetPeak();
+    assert.equal(engine.stats().peak, engine.stats().live);
+    assert.equal(engine.stats().largestRequest, 0);
+    engine.dispose();
+  });
+
+  it('refuses allocations above the heap limit; scripts see an error', async () => {
+    const engine = await Engine.create();
+    engine.setHeapLimit(engine.stats().live + 32 * 1024);
+    const held = engine.evaluate(`
+      var held = [], err = null;
+      try { while (held.length < 100) held.push(new Uint8Array(4000)); } catch (e) { err = e; }
+      [held.length, err instanceof Error];`);
+    const [count, failed] = held as [number, boolean];
+    assert.ok(count >= 7 && count <= 8, `held ${count}`); // 4,068 B each in 32 KB, less overheads
+    assert.equal(failed, true);
+    assert.ok(engine.stats().refused > 0);
+    engine.setHeapLimit(undefined);
+    assert.equal(engine.evaluate('held.push(new Uint8Array(4000))'), count + 1);
+    engine.dispose();
+  });
+
+  it('holding a few references does not grow the heap', async () => {
+    const engine = await Engine.create();
+    engine.evaluate('var objs = []; for (var i = 0; i < 40; i++) objs.push({});');
+    engine.gc();
+    const before = engine.stats().live;
+    const refs: JsRef[] = [];
+    for (let i = 0; i < 40; i++) refs.push(engine.evaluate(`objs[${i}]`, { asRef: true }) as JsRef);
+    engine.gc();
+    assert.equal(engine.stats().live, before);
+    for (const r of refs) r.release();
+    engine.dispose();
+  });
+
+  it('lowmem is smaller than default', async () => {
+    const lowmem = await Engine.create({ variant: 'lowmem' });
+    const stock = await Engine.create({ variant: 'default' });
+    const app = 'var data = []; for (var i = 0; i < 100; i++) data.push({ a: i, s: "item" + i });';
+    const delta = (e: Engine) => {
+      e.gc();
+      const b = e.stats().live;
+      e.evaluate(app);
+      e.gc();
+      return e.stats().live - b;
+    };
+    assert.ok(delta(lowmem) < delta(stock));
+    lowmem.dispose();
+    stock.dispose();
+  });
+
+  it('grows wasm memory without corrupting values', async () => {
+    const engine = await Engine.create({ variant: 'default' }); // lowmem caps buffers at 64 KB
+    const big = new Uint8Array(32 * 1024 * 1024).fill(7); // larger than the initial 16 MB wasm memory
+    engine.set(engine.global, 'big', big);
+    assert.equal(engine.evaluate('big.length + big[12345]'), 32 * 1024 * 1024 + 7);
+    engine.dispose();
+  });
+});
+
+describe('disposal', () => {
+  it('rejects use after dispose', async () => {
+    const engine = await Engine.create();
+    engine.dispose();
+    assert.throws(() => engine.evaluate('1'), /disposed/);
+  });
+});

@@ -1,0 +1,380 @@
+// Engine: one Duktape heap in its own WebAssembly instance, with memory accounting.
+//
+// This layer is generic: it knows nothing about SuuntoPlus. The runtime (src/runtime/) builds the app
+// model on top of it.
+import { type JsRefLike, type JsValue, Reader, Writer } from './codec.ts';
+
+export type { JsValue } from './codec.ts';
+
+/** Engine build. `lowmem` matches what is known of the watch; `default` is Duktape's stock config (an upper bound). */
+export type EngineVariant = 'lowmem' | 'default';
+
+export interface EngineOptions {
+  variant?: EngineVariant;
+  /** Fail allocations that would take live bytes above this. Omit for no limit. */
+  heapLimit?: number;
+}
+
+/** What `evaluate` compiles: a script, the body of a function (returns the function), or one expression. */
+export type SourceKind = 'program' | 'functionBody' | 'expression';
+
+export interface EvaluateOptions {
+  /** File name for error messages. */
+  name?: string;
+  kind?: SourceKind;
+  /** Return objects and functions as references instead of copies. */
+  asRef?: boolean;
+}
+
+export interface CallOptions {
+  thisArg?: JsRef;
+  asRef?: boolean;
+}
+
+/** Byte counts are requested sizes (allocator overhead excluded). */
+export interface MemoryStats {
+  /** Bytes currently allocated by the engine. */
+  live: number;
+  /** Highest `live` since the last `resetPeak()`. */
+  peak: number;
+  /** Allocated blocks. */
+  blocks: number;
+  /** Allocations and growing reallocations since the heap was created. */
+  allocations: number;
+  /** Bytes requested by those, cumulative. */
+  allocatedTotal: number;
+  /** Largest single request since the last `resetPeak()`. */
+  largestRequest: number;
+  /** Allocations refused because of the heap limit. */
+  refused: number;
+}
+
+/** Struct sizes (bytes) of the engine build, and the options that change them. */
+export interface EngineLayout {
+  duktape: number;
+  packedTval: boolean;
+  ptr: number;
+  tval: number;
+  propvalue: number;
+  hstring: number;
+  hobject: number;
+  harray: number;
+  hcompfunc: number;
+  hnatfunc: number;
+  hdecenv: number;
+  hbufobj: number;
+  hbufferFixed: number;
+  hthread: number;
+  activation: number;
+  heap: number;
+}
+
+/** A host function callable from engine code. Throwing raises the error in the engine. */
+export type HostFunction = (...args: JsValue[]) => JsValue | void;
+
+/** An error thrown by engine code. `jsName` is the engine-side error name, such as `TypeError`. */
+export class JsError extends Error {
+  readonly jsName: string;
+
+  constructor(jsName: string, message: string) {
+    super(message ? `${jsName}: ${message}` : jsName);
+    this.name = 'JsError';
+    this.jsName = jsName;
+  }
+}
+
+/**
+ * A reference to an object or function in the engine heap. It keeps the value alive (and so counts in
+ * memory figures) until `release()`.
+ */
+export class JsRef implements JsRefLike {
+  readonly id: number;
+  readonly engine: Engine;
+
+  constructor(engine: Engine, id: number) {
+    this.engine = engine;
+    this.id = id;
+  }
+
+  release(): void {
+    this.engine.release(this);
+  }
+}
+
+interface EngineModule {
+  HEAPU8: Uint8Array;
+  hostCall?: (id: number, ptr: number, len: number) => number;
+  _malloc(size: number): number;
+  _free(ptr: number): void;
+  _engine_init(limit: number): number;
+  _engine_destroy(): void;
+  _engine_eval(src: number, len: number, name: number, kind: number, flags: number): number;
+  _engine_call(fn: number, self: number, args: number, len: number, flags: number): number;
+  _engine_get(target: number, key: number, keyLen: number, flags: number): number;
+  _engine_set(target: number, key: number, keyLen: number, value: number, valueLen: number): number;
+  _engine_define_function(target: number, name: number, id: number): number;
+  _engine_release(id: number): void;
+  _engine_free(ptr: number): void;
+  _engine_gc(): void;
+  _engine_reset_peak(): void;
+  _engine_set_limit(limit: number): void;
+  _engine_stats(out: number): void;
+  _engine_layout(): number;
+  UTF8ToString(ptr: number): string;
+}
+
+const AS_REF = 1;
+const KIND: Record<SourceKind, number> = { program: 0, functionBody: 1, expression: 2 };
+const encoder = new TextEncoder();
+
+export class Engine {
+  readonly variant: EngineVariant;
+  /** The global object. */
+  readonly global: JsRef;
+
+  private readonly m: EngineModule;
+  private readonly hostFunctions: HostFunction[] = [];
+  private readonly statsPtr: number;
+  private disposed = false;
+
+  private constructor(m: EngineModule, variant: EngineVariant) {
+    this.m = m;
+    this.variant = variant;
+    this.global = new JsRef(this, 0);
+    this.statsPtr = m._malloc(7 * 8);
+    m.hostCall = (id, ptr, len) => this.hostCall(id, ptr, len);
+  }
+
+  /** Creates a heap in a new WebAssembly instance. */
+  static async create(options: EngineOptions = {}): Promise<Engine> {
+    const variant = options.variant ?? 'lowmem';
+    const url = new URL(`../../wasm/engine-${variant}.mjs`, import.meta.url);
+    const factory = (await import(url.href)).default as (moduleArg: object) => Promise<EngineModule>;
+    const m = await factory({
+      print: (s: string) => console.log(s),
+      printErr: (s: string) => console.error(s),
+    });
+    const rc = m._engine_init(options.heapLimit ?? 0);
+    if (rc !== 0) throw new Error(`engine heap creation failed (${rc})`);
+    return new Engine(m, variant);
+  }
+
+  /** Compiles and runs source code. See `SourceKind`. */
+  evaluate(source: string | Uint8Array, options: EvaluateOptions = {}): JsValue {
+    this.check();
+    const src = typeof source === 'string' ? encoder.encode(source) : source;
+    const srcPtr = this.copyIn(src);
+    const namePtr = this.cString(options.name ?? 'input');
+    try {
+      const flags = options.asRef ? AS_REF : 0;
+      return this.result(this.m._engine_eval(srcPtr, src.length, namePtr, KIND[options.kind ?? 'program'], flags));
+    } finally {
+      this.m._free(srcPtr);
+      this.m._free(namePtr);
+    }
+  }
+
+  /** Calls a function in the engine. */
+  call(fn: JsRef, args: JsValue[] = [], options: CallOptions = {}): JsValue {
+    this.check();
+    this.own(fn);
+    if (options.thisArg) this.own(options.thisArg);
+    const w = this.writer();
+    w.u32(args.length);
+    for (const a of args) w.value(a);
+    const ptr = this.copyIn(w.bytes());
+    try {
+      const self = options.thisArg ? options.thisArg.id : -1;
+      return this.result(this.m._engine_call(fn.id, self, ptr, w.length, options.asRef ? AS_REF : 0));
+    } finally {
+      this.m._free(ptr);
+    }
+  }
+
+  /** Reads `target[key]`. */
+  get(target: JsRef, key: string | number, options: { asRef?: boolean } = {}): JsValue {
+    this.check();
+    this.own(target);
+    const w = this.writer();
+    w.value(key);
+    const ptr = this.copyIn(w.bytes());
+    try {
+      return this.result(this.m._engine_get(target.id, ptr, w.length, options.asRef ? AS_REF : 0));
+    } finally {
+      this.m._free(ptr);
+    }
+  }
+
+  /** Writes `target[key] = value`. */
+  set(target: JsRef, key: string | number, value: JsValue): void {
+    this.check();
+    this.own(target);
+    const k = this.writer();
+    k.value(key);
+    const v = this.writer();
+    v.value(value);
+    const kp = this.copyIn(k.bytes());
+    const vp = this.copyIn(v.bytes());
+    try {
+      this.result(this.m._engine_set(target.id, kp, k.length, vp, v.length));
+    } finally {
+      this.m._free(kp);
+      this.m._free(vp);
+    }
+  }
+
+  /**
+   * Installs `fn` as `target[name]` in the engine. Arguments arrive as copies, except functions,
+   * which arrive as references the host must release when done with them.
+   */
+  defineFunction(target: JsRef, name: string, fn: HostFunction): void {
+    this.check();
+    this.own(target);
+    const id = this.hostFunctions.length;
+    if (id > 32767) throw new RangeError('too many host functions');
+    this.hostFunctions.push(fn);
+    const namePtr = this.cString(name);
+    try {
+      this.result(this.m._engine_define_function(target.id, namePtr, id));
+    } finally {
+      this.m._free(namePtr);
+    }
+  }
+
+  /** Drops a reference, so the engine can free the value. The global object cannot be released. */
+  release(ref: JsRef): void {
+    this.check();
+    this.own(ref);
+    if (ref.id !== 0) this.m._engine_release(ref.id);
+  }
+
+  /** Runs a full garbage collection (twice, so that finalized objects are freed too). */
+  gc(): void {
+    this.check();
+    this.m._engine_gc();
+  }
+
+  /** Starts a new peak window: `peak` = current `live`, `largestRequest` = 0. */
+  resetPeak(): void {
+    this.check();
+    this.m._engine_reset_peak();
+  }
+
+  /** Sets or clears (undefined) the heap limit. */
+  setHeapLimit(bytes: number | undefined): void {
+    this.check();
+    this.m._engine_set_limit(bytes ?? 0);
+  }
+
+  stats(): MemoryStats {
+    this.check();
+    this.m._engine_stats(this.statsPtr);
+    const f = new Float64Array(this.m.HEAPU8.buffer, this.statsPtr, 7);
+    return {
+      live: f[0]!,
+      peak: f[1]!,
+      blocks: f[2]!,
+      allocations: f[3]!,
+      allocatedTotal: f[4]!,
+      largestRequest: f[5]!,
+      refused: f[6]!,
+    };
+  }
+
+  layout(): EngineLayout {
+    this.check();
+    return JSON.parse(this.m.UTF8ToString(this.m._engine_layout())) as EngineLayout;
+  }
+
+  /** Destroys the heap. The engine cannot be used afterwards. */
+  dispose(): void {
+    if (this.disposed) return;
+    this.m._engine_destroy();
+    this.m._free(this.statsPtr);
+    this.disposed = true;
+  }
+
+  // ---- internals ----
+
+  private check(): void {
+    if (this.disposed) throw new Error('engine has been disposed');
+  }
+
+  private own(ref: JsRef): void {
+    if (!(ref instanceof JsRef) || ref.engine !== this) throw new TypeError('reference belongs to another engine');
+  }
+
+  private writer(): Writer {
+    return new Writer((v): v is JsRefLike => {
+      if (!(v instanceof JsRef)) return false;
+      this.own(v);
+      return true;
+    });
+  }
+
+  /** Copies bytes into wasm memory (C malloc, outside the engine heap). Caller frees. */
+  private copyIn(bytes: Uint8Array): number {
+    const ptr = this.m._malloc(Math.max(1, bytes.length));
+    this.m.HEAPU8.set(bytes, ptr); // read HEAPU8 after malloc: memory may have grown
+    return ptr;
+  }
+
+  private cString(s: string): number {
+    const b = encoder.encode(s);
+    const ptr = this.m._malloc(b.length + 1);
+    const heap = this.m.HEAPU8;
+    heap.set(b, ptr);
+    heap[ptr + b.length] = 0;
+    return ptr;
+  }
+
+  /** Reads and frees a result block; returns its value or throws its error. */
+  private result(ptr: number): JsValue {
+    try {
+      const heap = this.m.HEAPU8;
+      const total = new DataView(heap.buffer, ptr, 4).getUint32(0, true);
+      const status = heap[ptr + 4];
+      const r = new Reader(heap, ptr + 5, ptr + total, (id) => new JsRef(this, id));
+      if (status === 0) return r.value();
+      const name = r.string();
+      throw new JsError(name, r.string());
+    } finally {
+      this.m._engine_free(ptr);
+    }
+  }
+
+  /** Called by the engine when engine code calls a host function. Returns a result block or 0. */
+  private hostCall(id: number, ptr: number, len: number): number {
+    let w = this.writer();
+    w.u32(0);
+    try {
+      const fn = this.hostFunctions[id];
+      if (!fn) throw new Error(`unknown host function ${id}`);
+      const r = new Reader(this.m.HEAPU8, ptr, ptr + len, (rid) => new JsRef(this, rid));
+      const n = r.u32();
+      const args: JsValue[] = [];
+      for (let i = 0; i < n; i++) args.push(r.value());
+      const value = fn(...args);
+      if (value === undefined) return 0;
+      w.u8(0);
+      w.value(value);
+    } catch (e) {
+      w = this.writer();
+      w.u32(0);
+      w.u8(1);
+      if (e instanceof JsError) {
+        w.string(e.jsName);
+        w.string(e.message.slice(e.jsName.length + 2));
+      } else if (e instanceof Error) {
+        w.string(['TypeError', 'RangeError', 'ReferenceError', 'SyntaxError'].includes(e.name) ? e.name : 'Error');
+        w.string(e.message);
+      } else {
+        w.string('Error');
+        w.string(String(e));
+      }
+    }
+    const bytes = w.bytes();
+    new DataView(bytes.buffer, bytes.byteOffset, 4).setUint32(0, bytes.length, true);
+    return this.copyIn(bytes);
+  }
+}

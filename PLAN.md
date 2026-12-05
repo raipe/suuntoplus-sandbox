@@ -9,7 +9,7 @@ SuuntoPlus Editor) and as a small CLI. UI simulation is a separate project.
 - **Input is the `.fea`**: the minified `main.js` the watch runs, not the source.
 - **Memory first**: live bytes and peaks per callback, breakdown by kind, largest blocks, leaks, heap-budget (OOM) runs.
 - **Resource API**: set input and resource values from the host, read outputs.
-- **TypeScript**: typed API, ESM, Node 18+ and browser/webview (the wasm runs in both).
+- **TypeScript**: typed API, ESM, Node 22+ and browser/webview (the wasm runs in both).
 - **No native toolchain for users**: the `.wasm` ships in the npm package.
 
 ## What a `.fea` contains (Editor 1.45.0, build library 2.1.23)
@@ -46,7 +46,7 @@ src/index.ts     public API
 
 ### Engine (C → wasm)
 
-- Started from `prototype/`. Variants: `lowmem` (default; closest to the watch) and `default` (upper bound).
+- Variants: `lowmem` (default; closest to the watch) and `default` (upper bound).
 - **Native bridge**: C natives forward calls to a JS host function (Emscripten import). Values cross the boundary
   as a compact binary encoding that C decodes straight onto the Duktape value stack. This avoids JSON strings
   in the JS heap, which would show up in peaks the watch doesn't have.
@@ -94,7 +94,7 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
 
 ## Milestones
 
-1. **Engine**: prototype → `native/` + `src/engine/` with tests; CI build of the wasm.
+1. **Engine** (done 2026-12-06): `native/engine.c`, `src/engine/`, tests, CI with a reproducibility check of `wasm/`.
 2. **Load and run a `.fea`**: zip reader, manifest, dispatcher, `_`, callbacks, inputs/outputs, checkpoints,
    CLI default scenario. Check with the Editor examples and the local apps.
 3. **Resources and natives**: `$`, localStorage + `data.jsn`, `evalFile`, timers, trace/systemEvent; resource
@@ -106,9 +106,28 @@ Later: BLE (`appConn`), accelerometer.
 
 ## Decisions
 
+- **Built wasm is committed** (`wasm/`), so installing from GitHub needs no toolchain. Emscripten 7.0.3 and
+  Duktape 2.7.0 are pinned in `scripts/versions.mjs`; CI checks the committed files match a clean build (2026-12-06).
+- **Node 22+** (2026-12-06): 18 and 20 are end of life; 22 runs the TypeScript tests directly.
+
 - **Template scripts** are compiled and run (without UI) so their memory is counted (2026-12-06).
 - **Name**: `suuntoplus-sandbox`, one package; GitHub first, npm maybe later (2026-12-06).
 - **License**: MIT. Duktape is MIT too; its license must ship with the `.wasm` (2026-12-06).
+
+## Measurements so far
+
+From the prototype (2026-12-05) and the engine tests: bytes kept after GC, wasm32 vs the same config built
+natively for 64-bit.
+
+| Script | wasm lowmem | native 64-bit lowmem | ratio |
+|---|---|---|---|
+| Engine baseline | 24,623 | 38,449 | |
+| sky-map `main.js` (source form) | 4,810 | 6,870 | 0.70 |
+| cgm `main.js` (source form) | 538 | 842 | 0.64 |
+| GlucoseTrace `main.js` (source form) | 10,848 | 14,864 | 0.73 |
+
+- `Uint8Array(4000)` costs exactly 4,068 B in lowmem, the same as matram's Race S measurement.
+- The 0.64-0.73 ratios match the 0.66-0.74 that sp-mem reports for its 32-bit estimate.
 
 ## Open questions
 
