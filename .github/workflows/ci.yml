@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    name: test (${{ matrix.os }}, node ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  wasm:
+    name: wasm is reproducible
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Read pinned versions
+        id: versions
+        run: |
+          echo "emscripten=$(node -p "require('fs').readFileSync('scripts/versions.mjs','utf8').match(/EMSCRIPTEN_VERSION = '([^']+)'/)[1]")" >> "$GITHUB_OUTPUT"
+      - name: Cache emsdk
+        uses: actions/cache@v4
+        with:
+          path: .toolchain/emsdk
+          key: emsdk-${{ steps.versions.outputs.emscripten }}
+      - name: Install Emscripten ${{ steps.versions.outputs.emscripten }}
+        run: |
+          if [ ! -x .toolchain/emsdk/upstream/emscripten/emcc ]; then
+            git clone --depth 1 https://github.com/emscripten-core/emsdk.git .toolchain/emsdk
+            .toolchain/emsdk/emsdk install ${{ steps.versions.outputs.emscripten }}
+            .toolchain/emsdk/emsdk activate ${{ steps.versions.outputs.emscripten }}
+          fi
+      - run: node scripts/fetch-duktape.mjs
+      - run: node scripts/build-wasm.mjs
+      - name: Compare with the committed wasm/
+        # Contents only: file modes are not part of the build output (emcc may mark files executable).
+        run: |
+          ls -l wasm/
+          git -c core.fileMode=false diff --summary --stat -- wasm/
+          if ! git -c core.fileMode=false diff --quiet -- wasm/; then
+            echo "::error::wasm/ differs from a clean build. Rebuild with Emscripten ${{ steps.versions.outputs.emscripten }} and commit, or take the files from the wasm artifact of this run."
+            exit 1
+          fi
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wasm
+          path: wasm/
