@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const cli = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
+const fixture = (name: string) => fileURLToPath(new URL(`./fixtures/${name}.fea`, import.meta.url));
+const run = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8' });
+
+describe('command line', () => {
+  it('prints a memory report', () => {
+    const r = run(fixture('counter'), '--ticks', '30', '--input', 'hr=150'); // its 10-value history is full by tick 15
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /^Counter 1\.0/);
+    assert.match(r.stdout, /live after GC/);
+    assert.match(r.stdout, /evaluate\s+30\s+0/);
+    assert.match(r.stdout, /ticks=60, maxHr=150/);
+    assert.match(r.stdout, /Growth: 0\.0 B per tick/);
+  });
+
+  it('writes JSON to stdout', () => {
+    const r = run(fixture('leaky'), '--ticks', '20', '--json', '-');
+    assert.equal(r.status, 0, r.stderr);
+    const report = JSON.parse(r.stdout);
+    assert.equal(report.manifest.name, 'Leaky');
+    assert.equal(report.outputs.n, 20);
+    assert.ok(report.result.growthPerTick > 20);
+    assert.deepEqual(
+      report.memory.checkpoints.map((c: { label: string }) => c.label),
+      ['compiled', 'loaded', 'onLoad', 'getUserInterface', 'tick 1', 'tick 10', 'tick 20', 'end'],
+    );
+  });
+
+  it('exits 1 when the memory limit is exceeded', () => {
+    const r = run(fixture('leaky'), '--ticks', '200', '--memory-limit', '4000');
+    assert.equal(r.status, 1);
+    assert.match(r.stdout, /allocations refused/);
+  });
+
+  it('exits 2 on bad usage or an unreadable package', () => {
+    assert.equal(run().status, 2);
+    assert.equal(run(fixture('counter'), '--ticks', 'x').status, 2);
+    assert.equal(run('no-such-file.fea').status, 2);
+    assert.match(run('--help').stdout, /Usage:/);
+  });
+});
