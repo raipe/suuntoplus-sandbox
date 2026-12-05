@@ -1,0 +1,62 @@
+/* Low-memory overrides, spliced into duk_config.h at its __OVERRIDE_DEFINES__ marker.
+ * Taken from Duktape 2.7.0's config/examples/low_memory.yaml plus its commented-out
+ * 16-bit field options. Options that add or remove built-in objects (ES6, Proxy, ...)
+ * are left alone: they need configure.py and only change the engine baseline.
+ */
+#define DUK_USE_PREFER_SIZE
+#define DUK_USE_EXEC_PREFER_SIZE
+#undef DUK_USE_FAST_REFCOUNT_DEFAULT
+#undef DUK_USE_AUGMENT_ERROR_CREATE
+#undef DUK_USE_AUGMENT_ERROR_THROW
+#undef DUK_USE_ERRCREATE
+#undef DUK_USE_ERRTHROW
+#undef DUK_USE_TRACEBACKS
+#undef DUK_USE_VERBOSE_ERRORS
+#define DUK_USE_PARANOID_ERRORS
+#undef DUK_USE_VERBOSE_EXECUTOR_ERRORS
+#undef DUK_USE_DEBUGGER_SUPPORT
+#undef DUK_USE_PC2LINE
+#undef DUK_USE_LEXER_SLIDING_WINDOW
+#undef DUK_USE_JSON_STRINGIFY_FASTPATH
+#undef DUK_USE_JSON_QUOTESTRING_FASTPATH
+#undef DUK_USE_JSON_DECSTRING_FASTPATH
+#undef DUK_USE_JSON_DECNUMBER_FASTPATH
+#undef DUK_USE_JSON_EATWHITE_FASTPATH
+#undef DUK_USE_ARRAY_PROP_FASTPATH
+#undef DUK_USE_ARRAY_FASTPATH
+#undef DUK_USE_BYTECODE_DUMP_SUPPORT
+#define DUK_USE_LIGHTFUNC_BUILTINS
+
+/* Value stack without slack. */
+#undef DUK_USE_VALSTACK_GROW_SHIFT
+#undef DUK_USE_VALSTACK_SHRINK_CHECK_SHIFT
+#undef DUK_USE_VALSTACK_SHRINK_SLACK_SHIFT
+
+/* Fixed 128-entry string table. */
+#undef DUK_USE_STRTAB_MINSIZE
+#define DUK_USE_STRTAB_MINSIZE 128
+#undef DUK_USE_STRTAB_MAXSIZE
+#define DUK_USE_STRTAB_MAXSIZE 128
+#undef DUK_USE_STRTAB_SHRINK_LIMIT
+#define DUK_USE_STRTAB_SHRINK_LIMIT 0
+#undef DUK_USE_STRTAB_GROW_LIMIT
+#define DUK_USE_STRTAB_GROW_LIMIT 65536
+#undef DUK_USE_STRTAB_RESIZE_CHECK_MASK
+#define DUK_USE_STRTAB_RESIZE_CHECK_MASK 255
+
+#undef DUK_USE_LITCACHE_SIZE
+#undef DUK_USE_HSTRING_ARRIDX
+#undef DUK_USE_CACHE_ACTIVATION
+#undef DUK_USE_CACHE_CATCHER
+#undef DUK_USE_FUNC_FILENAME_PROPERTY
+
+/* 16-bit header fields (pointer compression itself is not enabled). */
+#define DUK_USE_REFCOUNT16
+#undef DUK_USE_REFCOUNT32
+#define DUK_USE_STRHASH16
+#define DUK_USE_STRLEN16
+#define DUK_USE_BUFLEN16
+#define DUK_USE_OBJSIZES16
+#undef DUK_USE_HSTRING_CLEN
+#define DUK_USE_HSTRING_LAZY_CLEN
+#undef DUK_USE_HOBJECT_HASH_PART

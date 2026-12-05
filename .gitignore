@@ -1,0 +1,6 @@
+.toolchain/
+vendor/duktape-*/
+vendor/*.tar.xz
+prototype/build/
+node_modules/
+dist/
