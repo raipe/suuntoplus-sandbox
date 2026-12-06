@@ -1,0 +1,19 @@
+# Changelog
+
+## 0.1.0 (2026-12-06)
+
+First release.
+
+- **Engine**: Duktape 2.7.0 compiled to WebAssembly in two builds. `lowmem` is Duktape's low-memory
+  configuration with 16-bit fields and pointers and 4-byte alignment, the closest known match to the watch.
+  `default` is Duktape's stock configuration, an upper bound. Every byte the engine allocates is counted:
+  live bytes, peaks, the largest block, refused allocations, an optional heap limit.
+- **Apps**: loads built packages (`.fea`, `.dev`) and runs their callbacks through the minified dispatcher,
+  with manifest inputs and outputs, `localStorage` over `data.jsn`, `evalFile`, resources (values or
+  functions of simulated time) for inputs, `$.get`, `$.put` and `$.subscribe`, events, timers on a simulated
+  clock, and the scripts of the templates (view onLoad/onActivate/onDeactivate, canvas builds,
+  `outputFormat` scripts, button handlers) without rendering.
+- **Memory**: checkpoints, figures per callback and script, growth per tick, and a breakdown of what an app
+  holds (by kind, by the source its functions came from, the largest items) from a walk of the heap.
+- **Command**: `suuntoplus-sandbox app.fea` runs a default scenario and prints the report; `--breakdown`,
+  `--gc-after-callbacks`, `--resource`, `--input`, `--storage`, `--memory-limit`, `--json`.
