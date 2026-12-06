@@ -47,10 +47,12 @@ describe('templates', () => {
     );
   });
 
-  it('converts arrow functions to ES5', () => {
+  it('converts the documented "name => expression" form to ES5, and nothing else', () => {
     assert.equal(arrowToFunction('ctx => f(ctx)'), '(function(ctx){return (f(ctx)\n);})');
-    assert.equal(arrowToFunction('(a, b) => { return a }'), '(function(a, b){ return a })');
-    assert.equal(arrowToFunction('f(1)'), 'f(1)');
+    assert.equal(arrowToFunction(' x=>x*2 '), '(function(x){return (x*2\n);})');
+    for (const s of ['(a, b) => a', '(x) => x', 'x => { return x }', 'x =>', 'f(1)']) {
+      assert.throws(() => arrowToFunction(s), /unsupported script syntax/, s);
+    }
   });
 });
 
@@ -96,6 +98,18 @@ describe('views', () => {
     assert.equal(app.memory().callbacks['t.xml onActivate']?.errors, 1);
     assert.equal(app.log[0]?.kind, 'error');
     assert.throws(() => app.openView('nope'), /no template nope.xml/);
+    app.dispose();
+  });
+
+  it('reports build and outputFormat scripts in an unsupported form as errors', async () => {
+    const xml = '<uiView><object><type>canvas</type><build>(c) =&gt; 1</build></object><eval><input>/X</input><outputFormat>script x =&gt; [1].map(v =&gt; v)</outputFormat></eval></uiView>';
+    const app = await App.load(pkg([], 'return function(){}', { 't.xml': xml }), { resources: { '/X': 1 } });
+    app.openView('t');
+    const errors = app.log.filter((e) => e.kind === 'error');
+    assert.equal(errors.length, 2);
+    assert.match(errors[0]!.text, /unsupported script syntax.*\(c\) => 1/);
+    assert.equal(errors[0]!.callback, 't.xml build');
+    assert.equal(errors[1]!.callback, 't.xml outputFormat'); // inner arrow: Duktape's SyntaxError
     app.dispose();
   });
 

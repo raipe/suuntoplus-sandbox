@@ -89,14 +89,18 @@ export function templateScripts(xml: string): TemplateScript[] {
 }
 
 /**
- * Turns `x => expr` (or `(a, b) => expr`, or `x => { body }`) into an ES5 function expression; returns
- * other source unchanged. Template scripts use arrow functions, which Duktape does not support, so the
- * firmware must convert them in a similar way.
+ * Turns a build or outputFormat script, `name => expression`, into an ES5 function expression.
+ *
+ * This is template syntax, not JavaScript: Duktape has no arrow functions, and the build leaves these
+ * scripts as written, so the firmware must take them apart itself. Only the documented form is
+ * accepted (one parameter, an expression body); anything else, such as `(a, b) => ...` or
+ * `x => { ... }`, throws, since the watch may not accept it. Arrows inside the expression are left to
+ * Duktape, which rejects them as the watch would.
  */
 export function arrowToFunction(source: string): string {
-  const m = /^\s*(?:\(([^)]*)\)|([A-Za-z_$][\w$]*))\s*=>\s*([\s\S]*)$/.exec(source);
-  if (!m) return source;
-  const params = (m[1] ?? m[2] ?? '').trim();
-  const body = m[3]!.trim();
-  return body.startsWith('{') ? `(function(${params})${body})` : `(function(${params}){return (${body}\n);})`;
+  const m = /^\s*([A-Za-z_$][\w$]*)\s*=>\s*([\s\S]*?)\s*$/.exec(source);
+  if (!m || m[2] === '' || m[2]!.startsWith('{')) {
+    throw new SyntaxError(`unsupported script syntax (expected "name => expression"): ${source.trim()}`);
+  }
+  return `(function(${m[1]}){return (${m[2]}\n);})`;
 }
