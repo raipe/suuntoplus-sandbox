@@ -3,8 +3,9 @@
  * Built to wasm32 with Emscripten (scripts/build-wasm.mjs). Duktape is included as source so that
  * internal struct sizes (and later the heap walk) are available.
  *
- * Memory: every allocation carries a header with its requested size. "live" is the sum of requested
- * sizes, so the underlying malloc's overhead is excluded.
+ * Memory: every allocation records its requested size. "live" is the sum of requested sizes, so the
+ * allocator's own overhead is excluded. With 16-bit heap pointers (the lowmem variant) all Duktape memory
+ * comes from one 256 KB arena, which those pointers can address; otherwise from malloc.
  *
  * Host interface (all exported functions are prefixed engine_):
  * - Values cross the boundary in a small binary encoding (see "Value encoding"), decoded straight onto
@@ -31,6 +32,164 @@
  * id: unlike an address, it is never reused, so a new item cannot be mistaken for an old one.
  * --------------------------------------------------------------------------------------------- */
 
+static uint32_t serial;
+
+/* The next serial number; never 0, which marks a free block in the arena. */
+static uint32_t next_serial(void) {
+  if (++serial == 0) serial = 1;
+  return serial;
+}
+
+#if defined(DUK_USE_HEAPPTR16)
+/* Arena allocator. A 16-bit heap pointer is (address - eng_ptr_base) / 4, and 0 is NULL (see
+ * native/config/lowmem.h), so every block must lie within 256 KB of the base. Best fit over a free list,
+ * so small blocks fill small holes; freed blocks merge with free neighbours, and a block that grows takes
+ * free space after it or before it. (lowmem grows the value stack a little on every call; with first fit
+ * each move left a hole that the next small block split, until no large block was left.) Each block
+ * starts with a 16-byte header; payloads are 8-byte aligned. */
+#define ARENA_SIZE (256 * 1024 - 16)
+#define MIN_BLOCK 32
+
+typedef struct ablk {
+  uint32_t size; /* whole block, header included; a multiple of 8 */
+  uint32_t prev; /* size of the block before it in memory, 0 for the first */
+  uint32_t req;  /* requested size, 0 when free */
+  uint32_t used; /* the allocation's serial number (see next_serial), 0 when free */
+} ablk;
+
+typedef struct {
+  ablk *next, *prev;
+} afree; /* the payload of a free block */
+
+static _Alignas(16) uint8_t arena[ARENA_SIZE];
+static ablk *free_list;
+char *eng_ptr_base;
+
+#define FREE_LINKS(b) ((afree *) ((b) + 1))
+
+static ablk *a_next(ablk *b) {
+  uint8_t *n = (uint8_t *) b + b->size;
+  return n < arena + ARENA_SIZE ? (ablk *) n : NULL;
+}
+static ablk *a_prev(ablk *b) { return b->prev ? (ablk *) ((uint8_t *) b - b->prev) : NULL; }
+
+static void fl_push(ablk *b) {
+  FREE_LINKS(b)->prev = NULL;
+  FREE_LINKS(b)->next = free_list;
+  if (free_list) FREE_LINKS(free_list)->prev = b;
+  free_list = b;
+}
+static void fl_remove(ablk *b) {
+  afree *f = FREE_LINKS(b);
+  if (f->prev) FREE_LINKS(f->prev)->next = f->next;
+  else free_list = f->next;
+  if (f->next) FREE_LINKS(f->next)->prev = f->prev;
+}
+
+static void a_init(void) {
+  ablk *b = (ablk *) arena;
+  b->size = ARENA_SIZE;
+  b->prev = b->req = b->used = 0;
+  free_list = NULL;
+  fl_push(b);
+  eng_ptr_base = (char *) arena - 4; /* no block encodes to 0 */
+}
+
+/* Marks a block free and merges it with free neighbours. */
+static void a_release(ablk *b) {
+  b->used = 0;
+  b->req = 0;
+  ablk *n = a_next(b), *p = a_prev(b);
+  if (n && !n->used) {
+    fl_remove(n);
+    b->size += n->size;
+  }
+  if (p && !p->used) {
+    fl_remove(p);
+    p->size += b->size;
+    b = p;
+  }
+  if ((n = a_next(b))) n->prev = b->size;
+  fl_push(b);
+}
+
+/* Cuts a used block down to need bytes, if the rest is worth a block of its own. */
+static void a_trim(ablk *b, uint32_t need) {
+  if (b->size - need < MIN_BLOCK) return;
+  ablk *r = (ablk *) ((uint8_t *) b + need);
+  r->size = b->size - need;
+  r->prev = need;
+  b->size = need;
+  a_release(r); /* also updates the prev of the block after r */
+}
+
+static uint32_t a_need(size_t req) {
+  size_t need = (req + sizeof(ablk) + 7) & ~(size_t) 7;
+  return (uint32_t) (need < MIN_BLOCK ? MIN_BLOCK : need);
+}
+
+static void *raw_alloc(size_t req) {
+  if (req > ARENA_SIZE) return NULL;
+  uint32_t need = a_need(req);
+  ablk *best = NULL;
+  for (ablk *b = free_list; b; b = FREE_LINKS(b)->next) {
+    if (b->size < need || (best && b->size >= best->size)) continue;
+    best = b;
+    if (b->size == need) break;
+  }
+  if (!best) return NULL;
+  fl_remove(best);
+  best->used = next_serial();
+  a_trim(best, need);
+  best->req = (uint32_t) req;
+  return best + 1;
+}
+static size_t raw_size(void *ptr) { return ((ablk *) ptr - 1)->req; }
+static uint32_t raw_serial(const void *ptr) { return ((const ablk *) ptr - 1)->used; }
+static void raw_free(void *ptr) { a_release((ablk *) ptr - 1); }
+static void *raw_realloc(void *ptr, size_t req) {
+  ablk *b = (ablk *) ptr - 1, *n, *p;
+  if (req > ARENA_SIZE) return NULL;
+  uint32_t need = a_need(req);
+  if (need > b->size) {
+    n = a_next(b);
+    p = a_prev(b);
+    uint32_t after = n && !n->used ? n->size : 0, before = p && !p->used ? p->size : 0;
+    if (b->size + after >= need) {
+      before = 0; /* growing forwards is enough */
+    } else if (b->size + after + before < need) {
+      after = before = 0; /* neither is enough: move */
+    }
+    if (after) {
+      fl_remove(n);
+      b->size += after;
+    }
+    if (before) {
+      uint32_t keep = b->req, serial = b->used; /* b's header may be overwritten by the move */
+      fl_remove(p);
+      p->size += b->size;
+      p->used = serial;
+      memmove(p + 1, ptr, keep);
+      p->req = keep;
+      b = p;
+      ptr = b + 1;
+    }
+    if ((n = a_next(b))) n->prev = b->size;
+  }
+  if (need <= b->size) {
+    a_trim(b, need);
+    b->req = (uint32_t) req;
+    return ptr;
+  }
+  void *q = raw_alloc(req);
+  if (!q) return NULL;
+  memcpy(q, ptr, b->req);
+  ((ablk *) q - 1)->used = b->used; /* moved, still the same allocation */
+  raw_free(ptr);
+  return q;
+}
+#else
+/* malloc, with the requested size and the serial number in a header before the payload. */
 typedef union {
   struct {
     size_t size;
@@ -40,15 +199,24 @@ typedef union {
 } blk_hdr;
 _Static_assert(sizeof(blk_hdr) == 8, "the serial number fits in the header's padding");
 
-static uint32_t serial;
-
-/* The next serial number; never 0. */
-static uint32_t next_serial(void) {
-  if (++serial == 0) serial = 1;
-  return serial;
+static void a_init(void) {}
+static void *raw_alloc(size_t req) {
+  blk_hdr *h = (blk_hdr *) malloc(sizeof(blk_hdr) + req);
+  if (!h) return NULL;
+  h->size = req;
+  h->serial = next_serial();
+  return h + 1;
 }
-
+static size_t raw_size(void *ptr) { return ((blk_hdr *) ptr - 1)->size; }
 static uint32_t raw_serial(const void *ptr) { return ((const blk_hdr *) ptr - 1)->serial; }
+static void raw_free(void *ptr) { free((blk_hdr *) ptr - 1); }
+static void *raw_realloc(void *ptr, size_t req) {
+  blk_hdr *h = (blk_hdr *) realloc((blk_hdr *) ptr - 1, sizeof(blk_hdr) + req);
+  if (!h) return NULL;
+  h->size = req;
+  return h + 1;
+}
+#endif
 
 static struct {
   double live, peak, blocks, allocs, total, max_req, refused;
@@ -65,41 +233,36 @@ static void *eng_alloc(void *ud, duk_size_t size) {
   (void) ud;
   if (size == 0) return NULL;
   if (st.limit && st.live + size > st.limit) { st.refused++; return NULL; }
-  blk_hdr *h = (blk_hdr *) malloc(sizeof(blk_hdr) + size);
-  if (!h) return NULL;
-  h->size = size;
-  h->serial = next_serial();
+  void *p = raw_alloc(size);
+  if (!p) { st.refused++; return NULL; }
   st.blocks++;
   st.total += size;
   st.live += size;
   note_grow(size);
-  return h + 1;
+  return p;
 }
 
 static void eng_free(void *ud, void *ptr) {
   (void) ud;
   if (!ptr) return;
-  blk_hdr *h = ((blk_hdr *) ptr) - 1;
-  st.live -= h->size;
+  st.live -= raw_size(ptr);
   st.blocks--;
-  free(h);
+  raw_free(ptr);
 }
 
 static void *eng_realloc(void *ud, void *ptr, duk_size_t size) {
   if (!ptr) return eng_alloc(ud, size);
   if (size == 0) { eng_free(ud, ptr); return NULL; }
-  blk_hdr *h = ((blk_hdr *) ptr) - 1;
-  size_t old = h->size;
+  size_t old = raw_size(ptr);
   if (size > old && st.limit && st.live - old + size > st.limit) { st.refused++; return NULL; }
-  blk_hdr *n = (blk_hdr *) realloc(h, sizeof(blk_hdr) + size);
-  if (!n) return NULL;
-  n->size = size;
+  void *n = raw_realloc(ptr, size);
+  if (!n) { st.refused++; return NULL; }
   st.live = st.live - old + size;
   if (size > old) {
     st.total += size - old;
     note_grow(size);
   }
-  return n + 1;
+  return n;
 }
 
 static void eng_fatal(void *ud, const char *msg) {
@@ -686,6 +849,7 @@ static duk_ret_t init_refs(duk_context *c, void *udata) {
 
 EXPORT int engine_init(double limit) {
   memset(&st, 0, sizeof(st));
+  a_init();
   ctx = duk_create_heap(eng_alloc, eng_realloc, eng_free, NULL, eng_fatal);
   if (!ctx) return 1;
   free_count = 0;

@@ -172,7 +172,8 @@ for (const variant of ['lowmem', 'default'] as EngineVariant[]) {
             eq('try/catch', caught, 100);
             function depth(n) { return n === 0 ? 0 : 1 + depth(n - 1); }
             eq('recursion', depth(500), 500);
-            try { (function r() { r(); })(); fails.push('no stack overflow'); } catch (e) { eq('overflow', e instanceof RangeError, true); }
+            // lowmem's heap (256 KB) runs out before the call depth limit: an Error rather than a RangeError.
+            try { (function r() { r(); })(); fails.push('no stack overflow'); } catch (e) { eq('overflow', e instanceof ${variant === 'default' ? 'RangeError' : 'Error'}, true); }
             return fails.join('; ');
           })()`;
         assert.equal(engine.evaluate(source, { kind: 'expression' }), '');
@@ -182,14 +183,17 @@ for (const variant of ['lowmem', 'default'] as EngineVariant[]) {
 }
 
 describe('memory', () => {
-  it('counts Uint8Array(4000) at 4,068 bytes (lowmem)', async () => {
+  it('allocates 1,036 bytes for the data of a Uint8Array(1024) (lowmem), as the watch does', async () => {
     const engine = await Engine.create();
     engine.evaluate('var keep = null;'); // the global variable itself costs bytes; create it first
     engine.gc();
     const before = engine.stats().live;
-    engine.evaluate('keep = new Uint8Array(4000);');
+    engine.resetPeak();
+    engine.evaluate('keep = new Uint8Array(1024);');
+    // The watch logged JSalloc:1036 when this allocation failed: a 12-byte buffer header.
+    assert.equal(engine.stats().largestRequest, 1036);
     engine.gc();
-    assert.equal(engine.stats().live - before, 4068);
+    assert.equal(engine.stats().live - before, 1076); // plus the 40-byte Uint8Array object
     engine.evaluate('keep = null;');
     engine.gc();
     assert.equal(engine.stats().live, before);
@@ -212,6 +216,44 @@ describe('memory', () => {
     engine.dispose();
   });
 
+  for (const variant of ['lowmem', 'default'] as const) {
+    it(`keeps data intact through allocation churn (${variant})`, async () => {
+      // Mixed sizes freed in pseudo-random order, growing arrays and strings: exercises the allocator's
+      // splitting, merging and in-place growth (lowmem has its own arena allocator).
+      const engine = await Engine.create({ variant });
+      const before = engine.stats().live;
+      const result = engine.evaluate(
+        `(function () {
+          var seed = 7, slots = [], grow = [], text = '';
+          function rnd(n) { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; }
+          for (var round = 0; round < 3000; round++) {
+            var i = rnd(64), size = 1 + rnd(round % 10 === 0 ? 3000 : 200);
+            var a = new Uint8Array(size);
+            for (var k = 0; k < size; k++) a[k] = (i + k) & 255;
+            slots[i] = a;
+            grow.push(round);
+            if (grow.length > 400) grow = [];
+            text += String.fromCharCode(97 + rnd(26));
+            if (text.length > 500) text = '';
+          }
+          for (var j = 0; j < 64; j++) {
+            var s = slots[j];
+            if (!s) continue;
+            for (var m = 0; m < s.length; m++) if (s[m] !== ((j + m) & 255)) return 'slot ' + j + ' corrupted at ' + m;
+          }
+          return 'ok';
+        })()`,
+        { kind: 'expression' },
+      );
+      assert.equal(result, 'ok');
+      assert.equal(engine.evaluate('[1, 2, 3].join()', { kind: 'expression' }), '1,2,3');
+      engine.gc();
+      assert.ok(engine.stats().live - before < 40 * 1024);
+      assert.equal(engine.stats().refused, 0);
+      engine.dispose();
+    });
+  }
+
   it('refuses allocations above the heap limit; scripts see an error', async () => {
     const engine = await Engine.create();
     engine.setHeapLimit(engine.stats().live + 32 * 1024);
@@ -220,7 +262,7 @@ describe('memory', () => {
       try { while (held.length < 100) held.push(new Uint8Array(4000)); } catch (e) { err = e; }
       [held.length, err instanceof Error];`);
     const [count, failed] = held as [number, boolean];
-    assert.ok(count >= 7 && count <= 8, `held ${count}`); // 4,068 B each in 32 KB, less overheads
+    assert.ok(count >= 7 && count <= 8, `held ${count}`); // 4,052 B each in 32 KB, less overheads
     assert.equal(failed, true);
     assert.ok(engine.stats().refused > 0);
     engine.setHeapLimit(undefined);

@@ -50,7 +50,7 @@
 #undef DUK_USE_CACHE_CATCHER
 #undef DUK_USE_FUNC_FILENAME_PROPERTY
 
-/* 16-bit header fields (pointer compression itself is not enabled). */
+/* 16-bit header fields. */
 #define DUK_USE_REFCOUNT16
 #undef DUK_USE_REFCOUNT32
 #define DUK_USE_STRHASH16
@@ -60,3 +60,20 @@
 #undef DUK_USE_HSTRING_CLEN
 #define DUK_USE_HSTRING_LAZY_CLEN
 #undef DUK_USE_HOBJECT_HASH_PART
+
+/* 16-bit heap pointers (pointer compression). On the watch a Uint8Array(1024)'s data asks for 1,036
+ * bytes: a 12-byte buffer header, which is what 16-bit pointers with 4-byte alignment (below) give
+ * (flags 4, refcount 2, next 2, prev 2, padded to 12). A pointer is its offset from eng_ptr_base divided by 4, 0 is NULL; engine.c
+ * keeps the heap in a 256 KB arena so that every block can be addressed. */
+#define DUK_USE_HEAPPTR16
+extern char *eng_ptr_base;
+static inline duk_uint16_t eng_enc16(void *p) {
+  return p == NULL ? 0 : (duk_uint16_t) ((duk_size_t) ((char *) p - eng_ptr_base) >> 2);
+}
+static inline void *eng_dec16(duk_uint16_t v) { return v == 0 ? NULL : (void *) (eng_ptr_base + ((duk_size_t) v << 2)); }
+#define DUK_USE_HEAPPTR_ENC16(ud, p) eng_enc16((void *) (p))
+#define DUK_USE_HEAPPTR_DEC16(ud, x) eng_dec16((x))
+
+/* 4-byte alignment: with 8, the buffer header above pads to 16 bytes. */
+#undef DUK_USE_ALIGN_BY
+#define DUK_USE_ALIGN_BY 4
