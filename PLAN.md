@@ -97,8 +97,12 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
      (`DUK_USE_HEAPPTR16`, pointer compression) with 4-byte alignment give that: flags 4, refcount 2, next 2,
      prev 2, padded to 12. With 32-bit pointers the header is 16 whatever the alignment, and with 8-byte
      alignment it pads to 16 anyway. lowmem now builds with both (see Decisions).
-   - Also learned: `systemEvent` output appears as `EVT UI_FRAMEWORK : JS <text>`; `$.get` returns `true`
-     and passes the value only to its handler (the sandbox now does the same).
+   - Also learned: `systemEvent` output appears as `EVT UI_FRAMEWORK : JS <text>`, its arguments run
+     together, numbers with three decimals (`systemEvent('done ', 1)` logs `done 1.000`); `$.get` returns
+     `true` and passes the value only to its handler. The sandbox now does the same.
+   - There is no `Date`: `typeof Date` is `"undefined"` in a template script, and `Date.now()` there made the
+     watch log `WRN UI_FRAMEWORK : JS elem[980001]._onLoad()`, its line for a template script that threw.
+     The build tool rejects `Date` in main.js but not in ext files or templates. The sandbox removes it.
    Ideas: ask Suunto about a way to read the script heap; the firmware's `JSalloc` log lines when an app
    runs out of memory, compared with the sandbox's largest request.
 

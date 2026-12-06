@@ -168,6 +168,22 @@ describe('App', () => {
     app.dispose();
   });
 
+  it('has no Date, as on the watch', async () => {
+    const app = await App.load(pkg(['onLoad'], 'return function(){var err;try{Date.now()}catch(e){err=e.name}return [typeof Date,err]}'));
+    assert.deepEqual(app.call('onLoad'), ['undefined', 'ReferenceError']);
+    app.dispose();
+  });
+
+  it('formats systemEvent output as the watch does', async () => {
+    const app = await App.load(pkg(['onLoad'], 'return function(){systemEvent("done ", 1);systemEvent("n ", 1.5);systemEvent("type ", "x")}'));
+    app.call('onLoad');
+    assert.deepEqual(
+      app.log.filter((l) => l.kind === 'systemEvent').map((l) => l.text),
+      ['done 1.000', 'n 1.500', 'type x'],
+    );
+    app.dispose();
+  });
+
   it('passes the event code and onEvent id', async () => {
     const app = await App.load(pkg(['onEvent', 'onLap'], 'return function(_e,_,_d){return [_e,_d]}'));
     assert.deepEqual(app.call('onEvent', 7), [16384, 7]);
