@@ -13,9 +13,11 @@ export interface ScenarioOptions {
 export interface ScenarioResult {
   /** Return value of getUserInterface. */
   userInterface: JsValue;
+  /** Template file opened as the view, if getUserInterface named one that is in the package. */
+  view?: string;
   /** Return value of getSummaryOutputs. */
   summary: JsValue;
-  /** Callback errors (also in app.log). The scenario continues after an error. */
+  /** Script errors during the scenario (also in app.log). The scenario continues after an error. */
   errors: number;
   /**
    * Change of live bytes (after GC) per tick over the second half of the ticks: a leak indicator. The
@@ -25,19 +27,19 @@ export interface ScenarioResult {
 }
 
 /**
- * onLoad, onExerciseStart, getUserInterface, `ticks` × evaluate, onExerciseEnd, getSummaryOutputs, with
- * checkpoints "onLoad", "getUserInterface", "tick 1", the middle tick, the last tick and "end".
- * Template scripts are not run yet, so getUserInterface does not mount a template.
+ * onLoad, onExerciseStart, getUserInterface and opening the template it names (view scripts),
+ * `ticks` seconds (evaluate, timers, subscriptions, outputFormat scripts), closing the view,
+ * onExerciseEnd, getSummaryOutputs. Checkpoints: "onLoad", "view" (after getUserInterface and the
+ * view's scripts), "tick 1", the middle tick, the last tick and "end".
  */
 export function runDefaultScenario(app: App, options: ScenarioOptions = {}): ScenarioResult {
   const ticks = Math.max(1, options.ticks ?? 60);
-  let errors = 0;
-  const call = (cb: CallbackName, eventId?: number): JsValue => {
+  const errorsBefore = countErrors(app);
+  const call = (cb: CallbackName): JsValue => {
     try {
-      return app.call(cb, eventId);
+      return app.call(cb);
     } catch {
-      errors++;
-      return undefined;
+      return undefined; // counted from the callback statistics
     }
   };
 
@@ -45,24 +47,41 @@ export function runDefaultScenario(app: App, options: ScenarioOptions = {}): Sce
   app.checkpoint('onLoad');
   call('onExerciseStart');
   const userInterface = call('getUserInterface');
-  app.checkpoint('getUserInterface');
+  const template = templateName(userInterface);
+  if (template !== undefined && app.package.files.has(`${template}.xml`)) app.openView(template);
+  const view = app.openTemplate;
+  app.checkpoint('view');
 
   const middle = Math.ceil(ticks / 2);
   let mid: Checkpoint | undefined;
   let last: Checkpoint | undefined;
   for (let t = 1; t <= ticks; t++) {
     options.onTick?.(app, t);
-    call('evaluate');
+    app.tick();
     let cp: Checkpoint | undefined;
     if (t === 1 || t === middle || t === ticks) cp = app.checkpoint(`tick ${t}`);
     if (t === middle) mid = cp;
     if (t === ticks) last = cp;
   }
 
+  app.closeView();
   call('onExerciseEnd');
   const summary = call('getSummaryOutputs');
   app.checkpoint('end');
 
   const growthPerTick = mid && last && ticks > middle ? (last.live - mid.live) / (ticks - middle) : 0;
-  return { userInterface, summary, errors, growthPerTick };
+  return { userInterface, view, summary, errors: countErrors(app) - errorsBefore, growthPerTick };
+}
+
+/** The template name in getUserInterface's result: `{ template: 't' }`. */
+function templateName(ui: JsValue): string | undefined {
+  if (ui && typeof ui === 'object' && !Array.isArray(ui) && !(ui instanceof Uint8Array) && 'template' in ui) {
+    const t = (ui as Record<string, JsValue>).template;
+    if (typeof t === 'string') return t;
+  }
+  return undefined;
+}
+
+function countErrors(app: App): number {
+  return Object.values(app.memory().callbacks).reduce((n, s) => n + s.errors, 0);
 }

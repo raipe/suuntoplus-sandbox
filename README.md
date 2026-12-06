@@ -5,22 +5,25 @@ and measures their memory. Usable from TypeScript (tests, simulators) and as a c
 
 **Unofficial.** Not affiliated with or endorsed by Suunto. SuuntoPlus is a trademark of Suunto.
 
-Status: early development. Apps load and run their callbacks; resources, templates and BLE are not simulated
-yet. See [PLAN.md](PLAN.md).
+Status: early development. Apps run their callbacks, resources, timers and template scripts; nothing is
+rendered, and BLE is not simulated. See [PLAN.md](PLAN.md).
 
 ## Command line
 
 ```
-npx suuntoplus-sandbox app.fea --ticks 60 --input hr=140
+npx suuntoplus-sandbox app.fea --ticks 60 --resource Activity/Move/-1/HeartRate/Current=140
 ```
 
 Runs the app (a `.fea`, or `.dev` for device apps, as built by the SuuntoPlus Editor) through onLoad,
-onExerciseStart, getUserInterface, 60 × evaluate, onExerciseEnd and getSummaryOutputs, and prints:
+onExerciseStart, getUserInterface, the scripts of the template it names (without rendering), 60 seconds of
+evaluate, timers and subscriptions, onExerciseEnd and getSummaryOutputs, and prints:
 
 - memory at checkpoints: bytes held after GC, the peak since the previous checkpoint, the largest single block
-- per callback: calls, errors, peak, largest block, allocations
+- per callback and script (template scripts, timers, subscriptions): calls, errors, peak, largest block,
+  allocations
 - growth per tick over the second half of the run (a leak indicator)
-- outputs, trace/systemEvent output, and the watch functions the app called that are not simulated yet
+- outputs, trace/systemEvent output, resources the app read that had no value, and the watch functions the
+  app called that are approximated or not simulated yet
 
 All figures are above the baseline (the engine and the watch's native functions). `--memory-limit <bytes>` runs
 with a heap budget; `--json <file>` writes everything as JSON. `--help` lists all options.
@@ -30,28 +33,37 @@ with a heap budget; `--json <file>` writes everything as JSON. `--help` lists al
 ```ts
 import { App } from 'suuntoplus-sandbox';
 
-const app = await App.load('app.fea', { inputs: { hr: 120 }, memoryLimit: 32 * 1024 });
+const app = await App.load('app.fea', {
+  resources: { '/Activity/Current/Speed': 3.2, '/Activity/Move/-1/HeartRate/Current': (ms) => 120 + (ms / 1000) % 20 },
+  memoryLimit: 32 * 1024,
+});
 app.call('onLoad');
 app.call('onExerciseStart');
-for (let t = 0; t < 60; t++) {
-  app.setInput('hr', 120 + (t % 20));
-  app.tick(); // evaluate
-}
-app.call('onEvent', 1);
+app.openView('t');           // template scripts: onLoad, onActivate, canvas builds, outputFormat scripts
+for (let t = 0; t < 60; t++) app.tick(); // one second: resources, evaluate, timers, subscriptions
+app.pressButton('up');       // the view's onClick handler
+app.resources.set('/Activity/Current/Speed', 4.1);
 console.log(app.outputs(), app.checkpoint('steady'), app.memory().callbacks.evaluate);
 app.dispose();
 ```
 
 - `App.load` takes a path, bytes, or a package from `readFea`. Options: `variant`, `memoryLimit` (app bytes
-  above the baseline), `inputs`, `storage` (over `data.jsn`).
+  above the baseline), `resources` (values or functions of the simulated time), `inputs`, `storage` (over
+  `data.jsn`), `startTime` (for `/Dev/Time`), `canvasSize`.
 - `call(callback, eventId?)` runs a callback through the minified dispatcher, only if main.js implements it.
-- `setInput`/`getInput`/`getOutput`/`outputs()` use manifest names. `app.storage` is the localStorage.
+  Work it causes (subscriptions, `$.get` callbacks, events put to `/Zapp/{zapp_index}/Event`) runs after it.
+- `tick(seconds?)` advances the simulated clock: time-dependent resources, evaluate, timers that are due.
+- `resources` feeds manifest inputs, `$.get` and `$.subscribe`; `missingResources()` lists paths read without a
+  value. `setInput`/`getInput`/`getOutput`/`outputs()` use manifest names. `app.storage` is the localStorage.
+- `openView(template)`, `pressButton(name, event?)`, `closeView()` run template scripts without rendering.
 - `checkpoint(label)` and `memory()` give the figures the command prints. `app.log` has trace/systemEvent
-  output, callback errors and calls to functions that are not simulated yet.
+  output, script errors and calls to functions that are approximated or not simulated.
 - `runDefaultScenario(app, { ticks })` is the command's scenario.
 
-Simulated so far: `localStorage` (`getItem`, `setItem`, `getObject`, `setObject`), `evalFile`, `trace`,
-`systemEvent`. The other functions of the SuuntoPlus reference, and `$`, are stubs that log the call.
+Simulated: `$` (`get`, `put`, `subscribe`, `unsubscribe`), `setTimeout`/`setInterval` and their clear functions
+on the simulated clock, `localStorage`, `evalFile`, `control(target, 'REFRESH')`, `trace`, `systemEvent`.
+Approximated: `translate` returns its text, `formatValue` the plain value. The other functions of the
+SuuntoPlus reference (`setText`, `setStyle`, `next`, ...) are stubs that log the call.
 
 ## Engine API
 
