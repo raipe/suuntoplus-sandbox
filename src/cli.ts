@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// suuntoplus-sandbox command line: runs a .fea through the default scenario and reports memory.
+// suuntoplus-sandbox command line: runs a .fea or .dev through the default scenario and reports memory.
 import { writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import type { JsValue } from './engine/engine.ts';

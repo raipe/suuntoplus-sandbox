@@ -1,12 +1,24 @@
 # suuntoplus-sandbox
 
-Runs built SuuntoPlus apps (`.fea`) in the watch's JavaScript engine, Duktape 2.7.0 compiled to WebAssembly,
-and measures their memory. Usable from TypeScript (tests, simulators) and as a command.
+Runs built SuuntoPlus apps (`.fea`, or `.dev` for device apps) in Duktape, the watch's JavaScript engine,
+compiled to WebAssembly, and measures their memory. Usable from TypeScript (tests, simulators) and as a command.
 
 **Unofficial.** Not affiliated with or endorsed by Suunto. SuuntoPlus is a trademark of Suunto.
 
-Status: early development. Apps run their callbacks, resources, timers and template scripts; nothing is
-rendered, and BLE is not simulated. See [PLAN.md](PLAN.md).
+Status: Apps run their callbacks, resources, timers and the scripts of their templates; nothing is rendered, and
+BLE is not simulated. The figures are close to the watch's but not calibrated against it: see
+[How close to the watch](#how-close-to-the-watch). Plans are in [PLAN.md](PLAN.md).
+
+## Install
+
+Requires Node 22 or later. Not on npm yet: install the package attached to a
+[GitHub release](https://github.com/raipe/suuntoplus-sandbox/releases),
+
+```
+npm install https://github.com/raipe/suuntoplus-sandbox/releases/download/v0.1.0/suuntoplus-sandbox-0.1.0.tgz
+```
+
+or build it from source (see [Development](#development)).
 
 ## Command line
 
@@ -116,9 +128,34 @@ alignment, the closest known match to the watch (its buffer headers match the wa
 is one 256 KB arena, which those pointers can address. `default` is Duktape's stock configuration, an upper
 bound. Both are 32-bit builds with 8-byte values.
 
+## How close to the watch
+
+Suunto does not document the watch's JavaScript engine or its memory, and apps cannot read the memory figures
+on the watch, so the sandbox is built from what can be observed:
+
+- **Engine**: Duktape, which the watch's logs name; the version is assumed to be 2.7.0, the latest release.
+  `lowmem` is Duktape's low-memory configuration with 16-bit fields and pointers. Its buffer headers match the
+  watch's to the byte: the watch logs the size of an allocation that fails, and `Uint8Array(1024)` asks for
+  1,036 bytes on both. Other structures are assumed to match too.
+- **Measured here, not on the watch**: bytes the app holds, peaks, the largest block. These are Duktape's
+  requested sizes; the watch's allocator adds its own overhead per block, which is not known.
+- **Not known**: how much heap an app gets (the watch shares it with the firmware's own scripts and other
+  apps; estimates from watch logs and forum tests are around 28-37 KB), whether the firmware runs a GC
+  between callbacks (`--gc-after-callbacks` gives the lower bound), and how the watch's allocator fragments:
+  it needs contiguous free space, so a large block can fail while enough memory is free in total.
+- **Not simulated**: rendering (template scripts run, elements are not drawn), BLE (`appConn`), the
+  accelerometer, and the exact output of `formatValue` and `translate`.
+
+Treat the figures as a close estimate for comparing versions of an app and finding what takes memory, and
+test on a watch before relying on an app.
+
+**Help calibrate**: when an app runs out of memory on a watch, the system event log has lines like
+`ERR DUKTAPE : JSalloc:1036`. If you can share such a line with the app (or the sandbox's report for it) and
+the watch model, please open an issue: each one shows how the sandbox's sizes compare with the watch's.
+
 ## Development
 
-Requires Node 22+.
+Requires Node 22.18 or later: the tests and the command run the TypeScript sources directly.
 
 ```
 npm install
@@ -126,6 +163,8 @@ npm run typecheck
 npm test
 npm run build
 ```
+
+`npm pack` after `npm run build` makes the package that goes with a release.
 
 The built WebAssembly (`wasm/`) is committed, so the above needs no C toolchain. To rebuild it after changing
 `native/`:

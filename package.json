@@ -1,9 +1,26 @@
 {
   "name": "suuntoplus-sandbox",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
-  "description": "Runs built SuuntoPlus apps (.fea) in the watch's JavaScript engine, compiled to WebAssembly, and measures their memory. Unofficial.",
+  "description": "Runs built SuuntoPlus apps (.fea, or .dev for device apps) in the watch's JavaScript engine, compiled to WebAssembly, and measures their memory. Unofficial.",
+  "keywords": [
+    "suunto",
+    "suuntoplus",
+    "duktape",
+    "webassembly",
+    "memory",
+    "simulator"
+  ],
+  "author": "Raimo Järvi",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/raipe/suuntoplus-sandbox.git"
+  },
+  "homepage": "https://github.com/raipe/suuntoplus-sandbox#readme",
+  "bugs": {
+    "url": "https://github.com/raipe/suuntoplus-sandbox/issues"
+  },
   "type": "module",
   "engines": {
     "node": ">=22"
@@ -21,7 +38,8 @@
   },
   "files": [
     "dist",
-    "wasm"
+    "wasm",
+    "CHANGELOG.md"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",

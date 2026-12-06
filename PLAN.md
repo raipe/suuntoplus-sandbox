@@ -183,8 +183,9 @@ Breakdown (milestone 4), lowmem, with the view open:
   functions used as values, a `prototype` object (36 B).
 
 Findings to follow up:
-- **GC timing matters.** The cgm app holds 2.5 KB but its peak climbs to 7.4 KB because garbage from each tick
-  waits for Duktape's voluntary GC. Whether the firmware forces a GC between callbacks is unknown (milestone 5).
+- **GC timing matters.** The cgm app holds 2.7 KB, but evaluate's peak climbs to 7.0 KB because garbage from
+  each tick waits for Duktape's voluntary GC; with a GC after every callback it stays at 4.1 KB. Whether the
+  firmware runs one is unknown (milestone 5).
 - **Array.prototype.join grows the value stack.** `new Array(2001).join('x')` left ~16 KB held after the call:
   Duktape's value stack grew and is only shrunk by a mark-and-sweep GC. Joining large arrays may cost
   apps far more than the result string. Found while writing a calibration app; the watch should behave the same
@@ -195,4 +196,6 @@ Findings to follow up:
 
 ## Open questions
 
-- **Engine fidelity**: is Duktape's `low_memory` config plus 16-bit fields the watch build? Needs watch data.
+- **Engine fidelity**: is the watch's build Duktape 2.7.0's `low_memory` config with 16-bit fields and pointers?
+  The buffer header matches it (12 bytes); other structures, the version and the options that only change
+  the engine's own baseline are unconfirmed.
