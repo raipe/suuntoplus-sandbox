@@ -69,6 +69,31 @@ export interface EngineLayout {
   heap: number;
 }
 
+/** What a heap item is. "code" is a compiled function's bytecode and constants, shared by its closures. */
+export type HeapItemKind = (typeof HEAP_KINDS)[number];
+
+/** In the order of engine.c's item kinds. */
+const HEAP_KINDS = ['string', 'object', 'array', 'function', 'code', 'native', 'scope', 'buffer', 'thread'] as const;
+
+/** One string, object or buffer in the heap. */
+export interface HeapItem {
+  kind: HeapItemKind;
+  /** Bytes its allocations take (struct, property table, data). */
+  bytes: number;
+  /** The serial number of its allocation: never reused, so it tells new items from old ones. */
+  id: number;
+  /** A hint: a string's text, a function's name, an object's first keys, ... */
+  description: string;
+  /** For functions and code: what the code was compiled from (main.js, t.xml onLoad, ext1.js, ...). */
+  source?: string;
+}
+
+/** Everything in the heap. `live` minus the items' bytes is the engine's own blocks. */
+export interface HeapWalk {
+  live: number;
+  items: HeapItem[];
+}
+
 /** A host function callable from engine code. Throwing raises the error in the engine. */
 export type HostFunction = (...args: JsValue[]) => JsValue | void;
 
@@ -120,6 +145,7 @@ interface EngineModule {
   _engine_set_limit(limit: number): void;
   _engine_stats(out: number): void;
   _engine_layout(): number;
+  _engine_heap_walk(): number;
   UTF8ToString(ptr: number): string;
 }
 
@@ -300,6 +326,23 @@ export class Engine {
   layout(): EngineLayout {
     this.check();
     return JSON.parse(this.m.UTF8ToString(this.m._engine_layout())) as EngineLayout;
+  }
+
+  /** Lists every string, object and buffer in the heap. Allocates nothing in the heap; no GC runs. */
+  heapWalk(): HeapWalk {
+    this.check();
+    const ptr = this.m._engine_heap_walk();
+    try {
+      const raw = JSON.parse(this.m.UTF8ToString(ptr)) as { live: number; items: [number, number, number, string, string?][] };
+      return {
+        live: raw.live,
+        items: raw.items.map(([k, bytes, id, description, source]) =>
+          ({ kind: HEAP_KINDS[k]!, bytes, id, description, ...(source === undefined ? {} : { source }) }),
+        ),
+      };
+    } finally {
+      this.m._engine_free(ptr);
+    }
   }
 
   /** Destroys the heap. The engine cannot be used afterwards. */

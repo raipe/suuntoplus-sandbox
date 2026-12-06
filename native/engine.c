@@ -26,12 +26,29 @@
 
 /* ------------------------------------------------------------------------------------------------
  * Counting allocator
+ *
+ * Each block's header keeps its requested size and a serial number, which the heap walk uses as an item's
+ * id: unlike an address, it is never reused, so a new item cannot be mistaken for an old one.
  * --------------------------------------------------------------------------------------------- */
 
 typedef union {
-  size_t size;
+  struct {
+    size_t size;
+    uint32_t serial;
+  };
   double align; /* keeps the payload 8-byte aligned */
 } blk_hdr;
+_Static_assert(sizeof(blk_hdr) == 8, "the serial number fits in the header's padding");
+
+static uint32_t serial;
+
+/* The next serial number; never 0. */
+static uint32_t next_serial(void) {
+  if (++serial == 0) serial = 1;
+  return serial;
+}
+
+static uint32_t raw_serial(const void *ptr) { return ((const blk_hdr *) ptr - 1)->serial; }
 
 static struct {
   double live, peak, blocks, allocs, total, max_req, refused;
@@ -51,6 +68,7 @@ static void *eng_alloc(void *ud, duk_size_t size) {
   blk_hdr *h = (blk_hdr *) malloc(sizeof(blk_hdr) + size);
   if (!h) return NULL;
   h->size = size;
+  h->serial = next_serial();
   st.blocks++;
   st.total += size;
   st.live += size;
@@ -401,6 +419,105 @@ static void encode_result(duk_context *c, op_t *o) {
   }
 }
 
+/* ------------------------------------------------------------------------------------------------
+ * Code origins: which source (main.js, t.xml onLoad, ext1.js, ...) each compiled function's code came
+ * from, and the function's place in it (0 = the top level, then inner functions in source order).
+ * Closures share their template's code buffer, so tagging the buffers at compile time covers every
+ * closure made later. Kept in C memory; entries of freed code are dropped by tags_prune().
+ * --------------------------------------------------------------------------------------------- */
+
+typedef struct {
+  const void *code;
+  uint32_t source, index;
+} tag_t;
+
+static tag_t *tags;
+static size_t tag_count, tag_cap;
+static char **sources;
+static size_t source_count;
+
+static uint32_t source_id(const char *name) {
+  for (size_t i = 0; i < source_count; i++)
+    if (strcmp(sources[i], name) == 0) return (uint32_t) i;
+  sources = (char **) realloc(sources, (source_count + 1) * sizeof(char *));
+  if (!sources) abort();
+  sources[source_count] = strdup(name);
+  return (uint32_t) source_count++;
+}
+
+static const tag_t *tag_find(const void *code) {
+  for (size_t i = 0; i < tag_count; i++)
+    if (tags[i].code == code) return &tags[i];
+  return NULL;
+}
+
+static void tag_put(const void *code, uint32_t source, uint32_t index) {
+  tag_t *t = (tag_t *) tag_find(code);
+  if (!t) {
+    if (tag_count == tag_cap) {
+      tag_cap = tag_cap ? tag_cap * 2 : 64;
+      tags = (tag_t *) realloc(tags, tag_cap * sizeof(tag_t));
+      if (!tags) abort();
+    }
+    t = &tags[tag_count++];
+  }
+  t->code = code;
+  t->source = source;
+  t->index = index;
+}
+
+static int ptr_cmp(const void *a, const void *b) {
+  uintptr_t x = (uintptr_t) * (const void *const *) a, y = (uintptr_t) * (const void *const *) b;
+  return x < y ? -1 : x > y;
+}
+
+/* Drops the tags of code buffers that no longer exist, and sorts the rest by code (for tag_lookup). */
+static void tags_prune(duk_heap *heap) {
+  size_t n = 0, cap = 64;
+  const void **live = (const void **) malloc(cap * sizeof(void *));
+  if (!live) abort();
+  for (duk_heaphdr *h = heap->heap_allocated; h; h = DUK_HEAPHDR_GET_NEXT(heap, h)) {
+    if (DUK_HEAPHDR_GET_TYPE(h) != DUK_HTYPE_OBJECT || !DUK_HOBJECT_IS_COMPFUNC((duk_hobject *) h)) continue;
+    if (n == cap) {
+      cap *= 2;
+      live = (const void **) realloc(live, cap * sizeof(void *));
+      if (!live) abort();
+    }
+    live[n++] = DUK_HCOMPFUNC_GET_DATA(heap, (duk_hcompfunc *) h);
+  }
+  qsort(live, n, sizeof(void *), ptr_cmp);
+  size_t kept = 0;
+  for (size_t i = 0; i < tag_count; i++)
+    if (bsearch(&tags[i].code, live, n, sizeof(void *), ptr_cmp)) tags[kept++] = tags[i];
+  tag_count = kept;
+  free(live);
+  qsort(tags, tag_count, sizeof(tag_t), ptr_cmp); /* code is the first field */
+}
+
+/* tag_find for a heap walk, which runs right after tags_prune sorted the tags. */
+static const tag_t *tag_lookup(const void *code) {
+  return (const tag_t *) bsearch(&code, tags, tag_count, sizeof(tag_t), ptr_cmp);
+}
+
+static void tag_tree(duk_heap *heap, duk_hcompfunc *f, uint32_t source, uint32_t *next) {
+  duk_hbuffer_fixed *code = DUK_HCOMPFUNC_GET_DATA(heap, f);
+  if (!code) return;
+  tag_put(code, source, (*next)++);
+  duk_hobject **fn = DUK_HCOMPFUNC_GET_FUNCS_BASE(heap, f), **end = DUK_HCOMPFUNC_GET_FUNCS_END(heap, f);
+  for (; fn < end; fn++)
+    if (*fn && DUK_HOBJECT_IS_COMPFUNC(*fn)) tag_tree(heap, (duk_hcompfunc *) *fn, source, next);
+}
+
+/* Tags the function just compiled (at the stack top) and its inner functions. */
+static void tag_compiled(duk_context *c, const char *name) {
+  duk_heap *heap = ((duk_hthread *) c)->heap;
+  duk_hobject *f = duk_get_hobject(c, -1);
+  if (!f || !DUK_HOBJECT_IS_COMPFUNC(f)) return;
+  if (tag_count >= 1024 && tag_count == tag_cap) tags_prune(heap);
+  uint32_t next = 0;
+  tag_tree(heap, (duk_hcompfunc *) f, source_id(name ? name : "eval"), &next);
+}
+
 static duk_ret_t op_eval(duk_context *c, void *udata) {
   op_t *o = (op_t *) udata;
   /* Wrap in C memory, so the source never becomes a JS string. */
@@ -418,6 +535,7 @@ static duk_ret_t op_eval(duk_context *c, void *udata) {
   int rc = duk_pcompile_lstring_filename(c, flags, buf, pl + o->len + sl);
   free(buf);
   if (rc != 0) return duk_throw(c);
+  tag_compiled(c, o->name);
   if (o->kind != K_FUNCTION_BODY) duk_call(c, 0); /* run the program / evaluate the expression */
   encode_result(c, o);
   return 0;
@@ -588,6 +706,13 @@ EXPORT void engine_destroy(void) {
   free(free_ids);
   free_ids = NULL;
   free_cap = free_count = 0;
+  free(tags);
+  tags = NULL;
+  tag_count = tag_cap = 0;
+  for (size_t i = 0; i < source_count; i++) free(sources[i]);
+  free(sources);
+  sources = NULL;
+  source_count = 0;
 }
 
 /* kind: 0 program (returns its completion value), 1 function body (returns the function), 2 expression. */
@@ -685,6 +810,272 @@ EXPORT void engine_stats(double *out) {
   out[4] = st.total;
   out[5] = st.max_req;
   out[6] = st.refused;
+}
+
+/* ------------------------------------------------------------------------------------------------
+ * Heap walk: every string, object and buffer in the heap, with the bytes its allocations take.
+ *
+ * Result (JSON, C memory; the host frees it with engine_free):
+ *   {"live": <bytes>, "items": [[kind, bytes, id, "description"(, "source")], ...]}
+ * kind: 0 string, 1 object, 2 array, 3 function, 4 code (a compiled function's bytecode and constants,
+ * shared by its closures), 5 native function, 6 scope, 7 buffer, 8 thread (value stack, call stack).
+ * id is the serial number of the item's allocation (see raw_serial): never reused, so the host can tell
+ * new items from old.
+ * source, for functions and code: what the code was compiled from (main.js, t.xml onLoad, ...).
+ * Bytes are what Duktape asked the allocator for; "live" minus their sum is the engine's own blocks
+ * (heap struct, string table).
+ *
+ * The walk reads Duktape's structures directly and allocates nothing in the Duktape heap, so it cannot
+ * trigger a GC. It borrows the mark-and-sweep REACHABLE flag to note buffers already counted (code, and
+ * the data of typed arrays, which counts with the array), and clears it again.
+ * --------------------------------------------------------------------------------------------- */
+
+enum { K_STRING, K_OBJECT, K_ARRAY, K_FUNCTION, K_CODE, K_NATIVE, K_SCOPE, K_BUFFER, K_THREAD };
+
+#define DESC_MAX 48
+
+/* Appends up to `max` bytes of `s` as JSON string content (no quotes), cut at a UTF-8 boundary. */
+static void json_text(bytes_t *b, const uint8_t *s, size_t len, size_t max) {
+  size_t n = len < max ? len : max;
+  while (n > 0 && n < len && (s[n] & 0xc0) == 0x80) n--;
+  for (size_t i = 0; i < n; i++) {
+    uint8_t c = s[i];
+    if (c == '"' || c == '\\') {
+      b_u8(b, '\\');
+      b_u8(b, c);
+    } else if (c < 0x20 || c == 0x7f) {
+      b_u8(b, ' ');
+    } else {
+      b_u8(b, c);
+    }
+  }
+  if (n < len) b_put(b, "...", 3);
+}
+
+static void json_cstr(bytes_t *b, const char *s) { json_text(b, (const uint8_t *) s, strlen(s), DESC_MAX); }
+
+/* A string's text; symbols (hidden ones included) are marked and their prefix byte dropped. */
+static void json_hstring(bytes_t *b, duk_hstring *h, size_t max) {
+  const uint8_t *d = DUK_HSTRING_GET_DATA(h);
+  size_t len = DUK_HSTRING_GET_BYTELEN(h);
+  if (DUK_HSTRING_HAS_SYMBOL(h)) {
+    b_put(b, "(internal) ", 11);
+    d++;
+    len--;
+  }
+  json_text(b, d, len, max);
+}
+
+/* A function's own "name" data property, if it is a non-empty string. Does not allocate. */
+static duk_hstring *own_name(duk_heap *heap, duk_hobject *f) {
+  duk_tval *tv = duk_hobject_find_entry_tval_ptr_stridx(heap, f, DUK_STRIDX_NAME);
+  if (!tv || !DUK_TVAL_IS_STRING(tv)) return NULL;
+  duk_hstring *name = DUK_TVAL_GET_STRING(tv);
+  return DUK_HSTRING_GET_BYTELEN(name) > 0 ? name : NULL;
+}
+
+/* The first few own property names: "{a, b, c, ...}". Symbols are skipped. */
+static void json_keys(bytes_t *b, duk_heap *heap, duk_hobject *o) {
+  size_t shown = 0, start = b->len;
+  b_u8(b, '{');
+  for (duk_uint_fast32_t i = 0; i < DUK_HOBJECT_GET_ENEXT(o); i++) {
+    duk_hstring *k = DUK_HOBJECT_E_GET_KEY(heap, o, i);
+    if (!k || DUK_HSTRING_GET_BYTELEN(k) == 0 || DUK_HSTRING_HAS_SYMBOL(k)) continue;
+    if (b->len - start > DESC_MAX) {
+      b_put(b, ", ...", 5);
+      break;
+    }
+    if (shown++) b_put(b, ", ", 2);
+    json_hstring(b, k, 16);
+  }
+  b_u8(b, '}');
+}
+
+static void function_name(bytes_t *b, duk_heap *heap, duk_hobject *f) {
+  duk_hstring *name = own_name(heap, f);
+  if (name) json_hstring(b, name, 32);
+  else b_put(b, "(anonymous)", 11);
+}
+
+/* A compiled function: where its code came from ("main.js, function 3"), then its name if it has one. */
+static void compiled_function(bytes_t *b, duk_heap *heap, duk_hcompfunc *f, const tag_t *t) {
+  if (!t) {
+    function_name(b, heap, (duk_hobject *) f);
+    return;
+  }
+  char tmp[24];
+  json_cstr(b, sources[t->source]);
+  if (t->index == 0) b_put(b, ", top level", 11);
+  else b_put(b, tmp, (size_t) snprintf(tmp, sizeof(tmp), ", function %lu", (unsigned long) t->index));
+  duk_hstring *name = own_name(heap, (duk_hobject *) f);
+  if (name) {
+    b_put(b, ": ", 2);
+    json_hstring(b, name, 32);
+  }
+}
+
+/* Starts an item; `block` is the start of its allocation, which gives its id. */
+static void item(bytes_t *b, int kind, size_t bytes, const void *block) {
+  char tmp[64];
+  int n = snprintf(tmp, sizeof(tmp), "%s[%d,%lu,%lu,\"", b->len > 1 && b->data[b->len - 1] != '[' ? "," : "", kind,
+                   (unsigned long) bytes, (unsigned long) raw_serial(block));
+  b_put(b, tmp, (size_t) n);
+}
+
+static void item_end(bytes_t *b) { b_put(b, "\"]", 2); }
+
+/* Ends an item with the source its code came from, if known. */
+static void item_end_source(bytes_t *b, const tag_t *t) {
+  if (t) {
+    b_put(b, "\",\"", 3);
+    json_cstr(b, sources[t->source]);
+  }
+  item_end(b);
+}
+
+static size_t buffer_bytes(duk_hbuffer *h) {
+  size_t size = DUK_HBUFFER_GET_SIZE(h);
+  if (DUK_HBUFFER_HAS_EXTERNAL(h)) return sizeof(duk_hbuffer_external);
+  if (DUK_HBUFFER_HAS_DYNAMIC(h)) return sizeof(duk_hbuffer_dynamic) + size;
+  return sizeof(duk_hbuffer_fixed) + size;
+}
+
+static size_t object_struct_size(duk_hobject *o) {
+  if (DUK_HOBJECT_IS_ARRAY(o)) return sizeof(duk_harray);
+  if (DUK_HOBJECT_IS_COMPFUNC(o)) return sizeof(duk_hcompfunc);
+  if (DUK_HOBJECT_IS_NATFUNC(o)) return sizeof(duk_hnatfunc);
+  if (DUK_HOBJECT_IS_BOUNDFUNC(o)) return sizeof(duk_hboundfunc);
+  if (DUK_HOBJECT_IS_THREAD(o)) return sizeof(duk_hthread);
+  if (DUK_HOBJECT_IS_DECENV(o)) return sizeof(duk_hdecenv);
+  if (DUK_HOBJECT_IS_OBJENV(o)) return sizeof(duk_hobjenv);
+#if defined(DUK_USE_BUFFEROBJECT_SUPPORT)
+  if (DUK_HOBJECT_IS_BUFOBJ(o)) return sizeof(duk_hbufobj);
+#endif
+#if defined(DUK_USE_ES6_PROXY)
+  if (DUK_HOBJECT_IS_PROXY(o)) return sizeof(duk_hproxy);
+#endif
+  return sizeof(duk_hobject);
+}
+
+static void walk_object(bytes_t *b, duk_heap *heap, duk_hobject *o) {
+  size_t bytes = object_struct_size(o) + DUK_HOBJECT_P_ALLOC_SIZE(o);
+  duk_small_uint_t cls = DUK_HOBJECT_GET_CLASS_NUMBER(o);
+  duk_hstring *cname = DUK_HEAP_GET_STRING(heap, DUK_HOBJECT_CLASS_NUMBER_TO_STRIDX(cls));
+
+  if (DUK_HOBJECT_IS_COMPFUNC(o)) {
+    duk_hcompfunc *f = (duk_hcompfunc *) o;
+    duk_hbuffer_fixed *data = DUK_HCOMPFUNC_GET_DATA(heap, f);
+    const tag_t *t = data ? tag_lookup(data) : NULL;
+    item(b, K_FUNCTION, bytes, o);
+    compiled_function(b, heap, f, t);
+    item_end_source(b, t);
+    if (data && !DUK_HEAPHDR_HAS_REACHABLE((duk_heaphdr *) data)) {
+      DUK_HEAPHDR_SET_REACHABLE((duk_heaphdr *) data);
+      item(b, K_CODE, buffer_bytes((duk_hbuffer *) data), data);
+      compiled_function(b, heap, f, t);
+      item_end_source(b, t);
+    }
+  } else if (DUK_HOBJECT_IS_NATFUNC(o)) {
+    item(b, K_NATIVE, bytes, o);
+    function_name(b, heap, o);
+    item_end(b);
+  } else if (DUK_HOBJECT_IS_THREAD(o)) {
+    duk_hthread *t = (duk_hthread *) o;
+    bytes += (size_t) ((uint8_t *) t->valstack_alloc_end - (uint8_t *) t->valstack);
+    for (duk_activation *a = t->callstack_curr; a; a = a->parent) {
+      bytes += sizeof(duk_activation);
+      for (duk_catcher *c = a->cat; c; c = c->parent) bytes += sizeof(duk_catcher);
+    }
+    item(b, K_THREAD, bytes, o);
+    b_put(b, "value stack and call stack", 26);
+    item_end(b);
+  } else if (DUK_HOBJECT_IS_ENV(o)) {
+    item(b, K_SCOPE, bytes, o);
+    json_keys(b, heap, o);
+    item_end(b);
+  } else if (DUK_HOBJECT_IS_ARRAY(o)) {
+    char tmp[48];
+    item(b, K_ARRAY, bytes, o);
+    snprintf(tmp, sizeof(tmp), "length %lu", (unsigned long) ((duk_harray *) o)->length);
+    json_cstr(b, tmp);
+    item_end(b);
+#if defined(DUK_USE_BUFFEROBJECT_SUPPORT)
+  } else if (DUK_HOBJECT_IS_BUFOBJ(o)) {
+    char tmp[64];
+    duk_hbufobj *bo = (duk_hbufobj *) o;
+    /* The data counts with the first view that refers to it (most often its only one). */
+    duk_hbuffer *data = bo->buf;
+    if (data && !DUK_HEAPHDR_HAS_REACHABLE((duk_heaphdr *) data)) {
+      DUK_HEAPHDR_SET_REACHABLE((duk_heaphdr *) data);
+      bytes += buffer_bytes(data);
+    }
+    item(b, K_BUFFER, bytes, o);
+    json_hstring(b, cname, DESC_MAX);
+    snprintf(tmp, sizeof(tmp), "(%lu)", (unsigned long) (bo->length >> bo->shift)); /* length is in bytes */
+    json_cstr(b, tmp);
+    item_end(b);
+#endif
+  } else {
+    item(b, K_OBJECT, bytes, o);
+    json_hstring(b, cname, DESC_MAX);
+    if (cls == DUK_HOBJECT_CLASS_OBJECT) {
+      b_u8(b, ' ');
+      json_keys(b, heap, o);
+    }
+    item_end(b);
+  }
+}
+
+static void walk_buffer(bytes_t *b, duk_hbuffer *h) {
+  if (DUK_HEAPHDR_HAS_REACHABLE((duk_heaphdr *) h)) { /* code or a view's data, already counted */
+    DUK_HEAPHDR_CLEAR_REACHABLE((duk_heaphdr *) h);
+    return;
+  }
+  size_t size = DUK_HBUFFER_GET_SIZE(h);
+  char tmp[48];
+  item(b, K_BUFFER, buffer_bytes(h), h);
+  snprintf(tmp, sizeof(tmp), "data %lu bytes", (unsigned long) size);
+  json_cstr(b, tmp);
+  item_end(b);
+}
+
+EXPORT char *engine_heap_walk(void) {
+  duk_heap *heap = ((duk_hthread *) ctx)->heap;
+  bytes_t b = {0};
+  char tmp[64];
+  tags_prune(heap);
+  int n = snprintf(tmp, sizeof(tmp), "{\"live\":%.0f,\"items\":[", st.live);
+  b_put(&b, tmp, (size_t) n);
+
+  /* Objects first, so that code buffers are marked before the buffers are walked. */
+  for (int pass = 0; pass < 2; pass++) {
+    duk_heaphdr *lists[] = {
+        heap->heap_allocated,
+#if defined(DUK_USE_REFERENCE_COUNTING)
+        heap->refzero_list,
+#endif
+#if defined(DUK_USE_FINALIZER_SUPPORT)
+        heap->finalize_list,
+#endif
+    };
+    for (size_t l = 0; l < sizeof(lists) / sizeof(lists[0]); l++) {
+      for (duk_heaphdr *h = lists[l]; h; h = DUK_HEAPHDR_GET_NEXT(heap, h)) {
+        int type = DUK_HEAPHDR_GET_TYPE(h);
+        if (pass == 0 && type == DUK_HTYPE_OBJECT) walk_object(&b, heap, (duk_hobject *) h);
+        if (pass == 1 && type == DUK_HTYPE_BUFFER) walk_buffer(&b, (duk_hbuffer *) h);
+      }
+    }
+  }
+
+  for (duk_uint32_t i = 0; i < heap->st_size; i++) {
+    for (duk_hstring *s = heap->strtable[i]; s; s = s->hdr.h_next) {
+      item(&b, K_STRING, sizeof(duk_hstring) + DUK_HSTRING_GET_BYTELEN(s) + 1, s);
+      json_hstring(&b, s, DESC_MAX);
+      item_end(&b);
+    }
+  }
+  b_put(&b, "]}", 3); /* includes the terminating NUL */
+  return (char *) b.data;
 }
 
 /* Engine layout as JSON: struct sizes and the options that change them. */

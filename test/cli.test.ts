@@ -8,6 +8,15 @@ const fixture = (name: string) => fileURLToPath(new URL(`./fixtures/${name}.fea`
 const run = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8' });
 
 describe('command line', () => {
+  it('prints a breakdown with --breakdown', () => {
+    const r = run(fixture('counter'), '--ticks', '3', '--breakdown', '--gc-after-callbacks');
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /What the app holds/);
+    assert.match(r.stdout, /function code/);
+    assert.match(r.stdout, /Functions by source \(tick 3\): main\.js/);
+    assert.match(r.stdout, /Largest items \(tick 3\):/);
+  });
+
   it('prints a memory report', () => {
     const r = run(fixture('counter'), '--ticks', '30', '--input', 'hr=150'); // its 10-value history is full by tick 15
     assert.equal(r.status, 0, r.stderr);

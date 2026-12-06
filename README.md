@@ -28,6 +28,26 @@ evaluate, timers and subscriptions, onExerciseEnd and getSummaryOutputs, and pri
 All figures are above the baseline (the engine and the watch's native functions). `--memory-limit <bytes>` runs
 with a heap budget; `--json <file>` writes everything as JSON. `--help` lists all options.
 
+`--breakdown` adds what the memory consists of, after load, with the view open and at the last tick:
+
+```
+What the app holds (bytes above the baseline, after GC)
+  kind                 loaded     view   tick 30
+  function code         2,700   13,916    13,916
+  buffers                   0    4,202     4,202
+  objects                 336    2,972     2,972
+  ...
+Functions by source (tick 30): t.xml onLoad 12,008, main.js 2,976, t.xml build 528
+Largest items (tick 30):
+  function code   3,740   t.xml onLoad, function 10
+  buffers         3,632   Float32Array(891)
+  function code   2,312   main.js, function 3
+```
+
+Functions are named by where their code was compiled from and their place in it (function 3 is the third
+function in the minified source). `--gc-after-callbacks` runs a full GC after every callback: whether the
+watch does is not known, so running with and without it gives the range for peaks.
+
 ## App API
 
 ```ts
@@ -56,6 +76,8 @@ app.dispose();
 - `resources` feeds manifest inputs, `$.get` and `$.subscribe`; `missingResources()` lists paths read without a
   value. `setInput`/`getInput`/`getOutput`/`outputs()` use manifest names. `app.storage` is the localStorage.
 - `openView(template)`, `pressButton(name, event?)`, `closeView()` run template scripts without rendering.
+- `breakdown(top?)` tells what the app holds now: bytes by kind, function bytes by source, the largest items.
+  With `breakdown: true` every checkpoint has one. `gcAfterScripts: true` runs a full GC after every script.
 - `checkpoint(label)` and `memory()` give the figures the command prints. `app.log` has trace/systemEvent
   output, script errors and calls to functions that are approximated or not simulated.
 - `runDefaultScenario(app, { ticks })` is the command's scenario.
@@ -86,6 +108,8 @@ engine.dispose();
 - `defineFunction(target, name, fn)` installs a host function. Host functions can call back into the engine.
 - `stats()` gives live bytes, peak, blocks, allocation counts, the largest request and refused allocations
   (requested sizes, allocator overhead excluded). `resetPeak()`, `gc()`, `setHeapLimit()`, `layout()`.
+- `heapWalk()` lists every string, object and buffer with its bytes, a description and, for functions and
+  code, the source it was compiled from (the `name` given to `evaluate`).
 
 Variants: `lowmem` (default) is Duktape's low-memory configuration, the closest known match to the watch;
 `default` is Duktape's stock configuration, an upper bound. Both are 32-bit builds with 8-byte values.

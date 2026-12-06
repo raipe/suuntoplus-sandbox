@@ -78,7 +78,10 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
    (uiView onLoad/onActivate/onDeactivate, canvas `build`, `outputFormat` scripts, button handlers) run
    without UI; `control(..., 'REFRESH')`. Not done: a resource catalogue with default values (moved to later;
    the report lists the resources an app read without a value instead).
-4. **Memory detail**: heap-walk breakdown, largest blocks, churn per tick, leak slope, budget mode.
+4. **Memory detail** (done 2026-12-06): heap walk in the engine (every string, object and buffer, with its
+   bytes and a description; compiled code tagged with its source and place); breakdown above the baseline
+   by kind and by source, with the largest items (`App.breakdown`, `--breakdown`); `--gc-after-callbacks`
+   for the lower bound of peaks. Not done: churn per tick, a budget mode.
 5. **Calibration** (open): no way yet to measure an app's memory on a watch. Tried on 2026-12-06 with a
    probe app (since removed):
    - Apps cannot read the memory pool resources (`/Ui/Script/MemoryPool/*`, `/Ui/MemoryPool/*`): `$.get` on
@@ -88,9 +91,14 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
      sizes the probe never asked for (1,068 and 1,796 B), so other JS on the watch seems to share the heap.
    - Filling also does not measure free bytes there: 32-byte blocks were still available when 1 KB blocks
      failed, and freeing ~13 KB gave back one 1 KB block. The allocator is limited by contiguous space.
-   - What matched the sandbox: the firmware logs each failed allocation (`ERR DUKTAPE : JSalloc:<bytes>`),
-     and `Uint8Array(1024)` asked for 1,036 B, a 12-byte buffer header as in the sandbox's 32-bit build; a
-     failed allocation's error reads `Error: 1`, as in the lowmem build (no verbose errors).
+   - The firmware logs each failed allocation (`ERR DUKTAPE : JSalloc:<bytes>`). A failed allocation's
+     error reads `Error: 1`, as in the lowmem build (no verbose errors).
+   - `Uint8Array(1024)`'s data asked for 1,036 B: a 12-byte buffer header. The sandbox's lowmem build asks
+     for 1,040 (16: flags, a 16-bit refcount padded to 4, and two 32-bit heap pointers). Alignment does not
+     change that (tried 4: same sizes). 12 is what 16-bit heap pointers (`DUK_USE_HEAPPTR16`, pointer
+     compression) give: 4 + 2 + 2 + 2, padded to 12. If the watch uses them, every heap item is 4 B smaller
+     there, and objects and strings have more 16-bit fields. Not built yet: it needs pointer encode/decode
+     functions over a heap of at most 256 KB.
    - Also learned: `systemEvent` output appears as `EVT UI_FRAMEWORK : JS <text>`; `$.get` returns `true`
      and passes the value only to its handler (the sandbox now does the same).
    Ideas: ask Suunto about a way to read the script heap; the firmware's `JSalloc` log lines when an app
@@ -124,7 +132,8 @@ natively for 64-bit.
 | cgm `main.js` (source form) | 538 | 842 | 0.64 |
 | GlucoseTrace `main.js` (source form) | 10,848 | 14,864 | 0.73 |
 
-- `Uint8Array(4000)` costs exactly 4,068 B in lowmem, the same as matram's Race S measurement.
+- `Uint8Array(4000)` costs exactly 4,068 B in lowmem, the same as sp-mem's estimate. On a Race S, seven
+  fit and the eighth did not (matram, forum 15279), which is consistent with it but does not measure it.
 - The 0.64-0.73 ratios match the 0.66-0.74 that sp-mem reports for its 32-bit estimate.
 
 Built packages (shipped, minified main.js), default scenario, lowmem, 2026-12-06. Bytes above the baseline.
@@ -146,6 +155,19 @@ With the template's scripts run (milestone 3), default scenario, 60 ticks, lowme
 - **Template scripts can dominate.** sky-map's uiView onLoad (8 KB of source: star data and drawing code)
   holds about 23 KB, six times main.js. Globals from onLoad stay after the view closes (there is no onUnload).
 
+Breakdown (milestone 4), lowmem, with the view open:
+
+| App | total | function code | function instances | strings | objects + arrays | buffers | functions by source |
+|---|---|---|---|---|---|---|---|
+| sky-map | 27,345 | 13,916 | 1,596 | 2,339 | 4,148 | 4,202 | t.xml onLoad 12,008, main.js 2,976 |
+| GlucoseTrace | 20,100 | 13,040 | 1,532 | 2,452 | 1,896 | 512 | main.js 9,880, q.xml onLoad 4,560 |
+
+- **Compiled code is the largest part**: half of sky-map's memory, two thirds of GlucoseTrace's. Bytecode is
+  4 bytes per instruction, plus constants; it stays as long as the function can be called. Code that runs once (setup,
+  tables built at load) costs its full size for the whole exercise unless it lives in an ext file.
+- **Each function value also costs**: an instance (~100 B in lowmem), and, for functions used as values, a
+  `prototype` object (~52 B).
+
 Findings to follow up:
 - **GC timing matters.** The cgm app holds 2.5 KB but its peak climbs to 7.4 KB because garbage from each tick
   waits for Duktape's voluntary GC. Whether the firmware forces a GC between callbacks is unknown (milestone 5).
@@ -154,7 +176,7 @@ Findings to follow up:
   apps far more than the result string. Found while writing a calibration app; the watch should behave the same
   if its engine matches.
 - **Engine blocks in "largest block".** evaluate's ~1 KB largest block is likely the value stack growing, not app
-  data. Milestone 4 should separate engine blocks from app blocks.
+  data. The breakdown shows stacks separately (`stacks`), but the per-callback "largest block" still mixes them.
 - Device apps (`.dev`) load, but need `appConn` (BLE) to do anything.
 
 ## Open questions
