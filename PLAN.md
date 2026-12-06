@@ -79,7 +79,22 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
    without UI; `control(..., 'REFRESH')`. Not done: a resource catalogue with default values (moved to later;
    the report lists the resources an app read without a value instead).
 4. **Memory detail**: heap-walk breakdown, largest blocks, churn per tick, leak slope, budget mode.
-5. **Calibration**: compare with numbers from a real watch (logs, memory-pool resources).
+5. **Calibration** (open): no way yet to measure an app's memory on a watch. Tried on 2026-12-06 with a
+   probe app (since removed):
+   - Apps cannot read the memory pool resources (`/Ui/Script/MemoryPool/*`, `/Ui/MemoryPool/*`): `$.get` on
+     them never calls its handler, `<eval>` shows nothing, and the log has `WRN WBAPI ... 429` lines.
+   - Filling the heap until allocation fails is unsafe: the workout start menu, where apps already run,
+     hung and the watch had to be rebooted. During the fills the firmware logged failed allocations of
+     sizes the probe never asked for (1,068 and 1,796 B), so other JS on the watch seems to share the heap.
+   - Filling also does not measure free bytes there: 32-byte blocks were still available when 1 KB blocks
+     failed, and freeing ~13 KB gave back one 1 KB block. The allocator is limited by contiguous space.
+   - What matched the sandbox: the firmware logs each failed allocation (`ERR DUKTAPE : JSalloc:<bytes>`),
+     and `Uint8Array(1024)` asked for 1,036 B, a 12-byte buffer header as in the sandbox's 32-bit build; a
+     failed allocation's error reads `Error: 1`, as in the lowmem build (no verbose errors).
+   - Also learned: `systemEvent` output appears as `EVT UI_FRAMEWORK : JS <text>`; `$.get` returns `true`
+     and passes the value only to its handler (the sandbox now does the same).
+   Ideas: ask Suunto about a way to read the script heap; the firmware's `JSalloc` log lines when an app
+   runs out of memory, compared with the sandbox's largest request.
 
 Later: BLE (`appConn`), accelerometer, a resource catalogue with default values, real `formatValue` formats.
 
@@ -134,6 +149,10 @@ With the template's scripts run (milestone 3), default scenario, 60 ticks, lowme
 Findings to follow up:
 - **GC timing matters.** The cgm app holds 2.5 KB but its peak climbs to 7.4 KB because garbage from each tick
   waits for Duktape's voluntary GC. Whether the firmware forces a GC between callbacks is unknown (milestone 5).
+- **Array.prototype.join grows the value stack.** `new Array(2001).join('x')` left ~16 KB held after the call:
+  Duktape's value stack grew and is only shrunk by a mark-and-sweep GC. Joining large arrays may cost
+  apps far more than the result string. Found while writing a calibration app; the watch should behave the same
+  if its engine matches.
 - **Engine blocks in "largest block".** evaluate's ~1 KB largest block is likely the value stack growing, not app
   data. Milestone 4 should separate engine blocks from app blocks.
 - Device apps (`.dev`) load, but need `appConn` (BLE) to do anything.

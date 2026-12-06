@@ -37,20 +37,21 @@ describe('resources', () => {
     app.dispose();
   });
 
-  it('$.get returns values and calls its callback after the script', async () => {
+  it('$.get returns true and passes the value to its callback after the script', async () => {
     const app = await load(['onLoad'], 'return function(){trace("v", $.get("/A/B"));$.get("A/B", function(v){trace("cb", v)});trace("end")}', {}, {
       resources: { '/A/B': 7 },
     });
     app.call('onLoad');
-    assert.deepEqual(traces(app), ['v 7', 'end', 'cb 7']);
+    assert.deepEqual(traces(app), ['v true', 'end', 'cb 7']);
     assert.equal(app.log.find((e) => e.text === 'cb 7')?.callback, '$.get callback');
     app.dispose();
   });
 
   it('records resources read without a value', async () => {
-    const app = await load(['onLoad'], 'return function(){$.get("/No/Such")}');
+    const app = await load(['onLoad'], 'return function(){$.get("/No/Such", function(){trace("called")})}');
     app.call('onLoad');
     assert.deepEqual(app.missingResources(), ['/No/Such']);
+    assert.deepEqual(traces(app), []); // no content: the handler is not called
     app.dispose();
   });
 

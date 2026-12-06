@@ -90,8 +90,13 @@ export function installNatives(ctx: NativeContext): void {
   const dollar = newObject(engine);
   engine.defineFunction(dollar, 'get', (path, cb) => {
     const value = host.getResource(String(path));
-    if (cb instanceof JsRef) host.defer(`$.get callback`, cb, [value]);
-    return value;
+    // Without a value the resource has no content, and the watch does not call the handler.
+    if (cb instanceof JsRef) {
+      if (value !== undefined) host.defer(`$.get callback`, cb, [value]);
+      else cb.release();
+    }
+    // On the watch $.get returns true; the value only reaches the handler.
+    return true;
   });
   engine.defineFunction(dollar, 'put', (path, value, cb, ...rest) => {
     host.putResource(String(path), value instanceof JsRef ? undefined : value);

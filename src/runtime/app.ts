@@ -20,7 +20,8 @@
 //
 // Assumptions: inputs and outputs start as 0 until their resource has a value; the `_` array keeps its
 // identity across calls; a new subscription gets the current value once, then every change;
-// /Dev/Time is UTC seconds.
+// /Dev/Time is UTC seconds. The memory pool resources (/Ui/Script/MemoryPool/*) have no value: apps
+// cannot read them on the watch.
 import { Engine, JsRef, type EngineVariant, type JsValue } from '../engine/engine.ts';
 import { CALLBACKS, readFea, type CallbackName, type FeaPackage, type Manifest } from './fea.ts';
 import { describe, installNatives, type LogEntry, type LogKind, type NativeHost } from './natives.ts';
