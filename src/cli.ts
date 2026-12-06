@@ -17,6 +17,7 @@ Options:
   --variant <name>       engine build: lowmem (default, closest to the watch) or default
   --memory-limit <bytes> fail allocations above this many app bytes (exit code 1 if any fail)
   --input <name=value>   input value (JSON, or else a string); repeatable
+  --resource <path=value> resource value, e.g. /Activity/Current/Speed=3.2 (JSON, or else a string); repeatable
   --storage <key=value>  localStorage value over data.jsn (JSON, or else a string); repeatable
   --json <file>          also write the full report as JSON ("-" for stdout only)
   -h, --help             show this help
@@ -57,6 +58,7 @@ async function main(): Promise<number> {
         variant: { type: 'string' },
         'memory-limit': { type: 'string' },
         input: { type: 'string', multiple: true },
+        resource: { type: 'string', multiple: true },
         storage: { type: 'string', multiple: true },
         json: { type: 'string' },
         help: { type: 'boolean', short: 'h' },
@@ -90,6 +92,7 @@ async function main(): Promise<number> {
       variant,
       memoryLimit,
       inputs: pairs(o.input, 'input'),
+      resources: pairs(o.resource, 'resource'),
       storage: pairs(o.storage, 'storage'),
     });
   } catch (e) {
@@ -101,7 +104,8 @@ async function main(): Promise<number> {
   const memory = app.memory();
   const layout = app.engine.layout();
   const outputs = app.outputs();
-  const report = { file, manifest: app.manifest, callbacks: app.callbacks, layout, memory, result, outputs, log: app.log };
+  const missingResources = app.missingResources();
+  const report = { file, manifest: app.manifest, callbacks: app.callbacks, layout, memory, result, outputs, missingResources, log: app.log };
 
   if (o.json === '-') {
     console.log(JSON.stringify(report, null, 2));
@@ -139,22 +143,38 @@ async function main(): Promise<number> {
     console.log(`\nGrowth: ${g > 0 ? '+' : ''}${g.toFixed(1)} B per tick (live after GC, ticks ${Math.ceil(ticks / 2)}-${ticks})${g > 0 ? '  <- possible leak' : ''}`);
     if (memoryLimit !== undefined) console.log(`Memory limit ${n(memoryLimit)} B: ${memory.refused ? `${memory.refused} allocations refused` : 'not exceeded'}`);
     console.log(`\nOutputs: ${Object.entries(outputs).map(([k, val]) => `${k}=${JSON.stringify(val)}`).join(', ') || '(none)'}`);
-    console.log(`getUserInterface: ${JSON.stringify(result.userInterface)}`);
+    console.log(
+      `getUserInterface: ${JSON.stringify(result.userInterface)}${result.view ? ` (view scripts of ${result.view} run; not rendered)` : ''}`,
+    );
     if (result.summary !== undefined) console.log(`getSummaryOutputs: ${JSON.stringify(result.summary)}`);
 
     const unimplemented = new Map<string, number>();
-    const lines: string[] = [];
+    const approximated = new Map<string, number>();
+    const lines = new Map<string, number>(); // repeated lines are shown once, with a count
     for (const e of app.log) {
-      if (e.kind === 'unimplemented') {
+      if (e.kind === 'unimplemented' || e.kind === 'approximated') {
+        const counts = e.kind === 'unimplemented' ? unimplemented : approximated;
         const fn = e.text.slice(0, e.text.indexOf('('));
-        unimplemented.set(fn, (unimplemented.get(fn) ?? 0) + 1);
+        counts.set(fn, (counts.get(fn) ?? 0) + 1);
+      } else if (e.kind === 'resource' && e.text.startsWith('no value for ')) {
+        // summarized below
       } else {
-        lines.push(`  ${e.kind}${e.callback ? ` in ${e.callback}` : ''}: ${e.text}`);
+        const line = `  ${e.kind}${e.callback ? ` in ${e.callback}` : ''}: ${e.text}`;
+        lines.set(line, (lines.get(line) ?? 0) + 1);
       }
     }
-    if (lines.length) {
-      console.log(`\nLog (${lines.length}):`);
-      console.log(lines.slice(0, 20).join('\n') + (lines.length > 20 ? `\n  ... ${lines.length - 20} more (see --json)` : ''));
+    if (lines.size) {
+      const shown = [...lines].map(([line, c]) => (c > 1 ? `${line}  (x${c})` : line));
+      console.log(`\nLog (${shown.length} distinct):`);
+      console.log(shown.slice(0, 20).join('\n') + (shown.length > 20 ? `\n  ... ${shown.length - 20} more (see --json)` : ''));
+    }
+    if (missingResources.length) {
+      console.log(`\nResources without a value (set them with --resource): ${missingResources.join(', ')}`);
+    }
+    if (approximated.size) {
+      console.log(
+        `\nApproximated (translate returns its text, formatValue the plain value): ${[...approximated].map(([fn, c]) => `${fn} x${c}`).join(', ')}`,
+      );
     }
     if (unimplemented.size) {
       console.log(

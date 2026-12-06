@@ -34,3 +34,5 @@ export { type LogEntry, type LogKind } from './runtime/natives.ts';
 export { AppStorage } from './runtime/storage.ts';
 export { readZip } from './runtime/zip.ts';
 export { runDefaultScenario, type ScenarioOptions, type ScenarioResult } from './runtime/scenario.ts';
+export { normalizePath, Resources, type ResourceValue } from './runtime/resources.ts';
+export { arrowToFunction, parseXml, templateScripts, type ScriptKind, type TemplateScript, type XmlElement } from './runtime/template.ts';

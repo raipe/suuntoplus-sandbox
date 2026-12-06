@@ -18,6 +18,15 @@ describe('command line', () => {
     assert.match(r.stdout, /Growth: 0\.0 B per tick/);
   });
 
+  it('takes resource values and lists inputs without one', () => {
+    const missing = run(fixture('counter'), '--ticks', '2');
+    assert.match(missing.stdout, /Resources without a value \(set them with --resource\): \/Activity\/Move\/-1\/HeartRate\/Current/);
+    const r = run(fixture('counter'), '--ticks', '2', '--resource', 'Activity/Move/-1/HeartRate/Current=142');
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /maxHr=142/);
+    assert.doesNotMatch(r.stdout, /Resources without a value/);
+  });
+
   it('writes JSON to stdout', () => {
     const r = run(fixture('leaky'), '--ticks', '20', '--json', '-');
     assert.equal(r.status, 0, r.stderr);
@@ -27,7 +36,7 @@ describe('command line', () => {
     assert.ok(report.result.growthPerTick > 20);
     assert.deepEqual(
       report.memory.checkpoints.map((c: { label: string }) => c.label),
-      ['compiled', 'loaded', 'onLoad', 'getUserInterface', 'tick 1', 'tick 10', 'tick 20', 'end'],
+      ['compiled', 'loaded', 'onLoad', 'view', 'tick 1', 'tick 10', 'tick 20', 'end'],
     );
   });
 

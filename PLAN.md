@@ -58,37 +58,12 @@ src/index.ts     public API
 
 ### Runtime (TypeScript)
 
-Sketch:
-
-```ts
-import { loadApp } from 'suuntoplus-sandbox';
-
-const app = await loadApp('skymap01-q.fea', { engine: 'lowmem', heapLimit: 48 * 1024 });
-app.inputs.set('utc', 1_796_500_000);                     // manifest `in` by name
-app.inputs.set('loc', { latitude: 601699000, longitude: 249384000 });
-app.resources.set('/Dev/Time/Tick10hz', 0);               // $.get / $.subscribe values
-app.storage.setItem('skyloc', '60.17,24.94');
-
-app.call('onLoad');
-app.call('onExerciseStart');
-const ui = app.call('getUserInterface');                  // { template: 't' }
-for (let t = 0; t < 60; t++) app.tick();                  // resource updates, evaluate, timers
-app.call('onEvent', 1);
-
-app.outputs.get('s');
-app.memory.checkpoint('steady');
-const report = app.memory.report();                       // live, peaks, by kind, largest blocks, churn
-```
-
-- `call(name)` runs one callback (only if its bit is in the mask), refreshes `_` from inputs first, and records
-  the peak during the call.
-- `tick()` = scenario hooks, resource changes, `evaluate`, timers, then a checkpoint.
-- Natives not yet implemented are recorded as calls, return `undefined`, and appear in the report.
-- Logs: `trace`, `systemEvent`, uncaught errors, refused allocations.
+The API is in the README (App API); how loading, events, time and views work is described at the top of
+`src/runtime/app.ts`.
 
 ### CLI
 
-`suuntoplus-sandbox <app.fea>` runs the default scenario (onLoad, onExerciseStart, getUserInterface, N × evaluate,
+`suuntoplus-sandbox <app.fea>` runs the default scenario (onLoad, onExerciseStart, getUserInterface and its view, N seconds,
 onExerciseEnd, getSummaryOutputs) and prints a memory table. `--json` for machine output.
 Later: `--scenario file.js`, and an app directory instead of a `.fea` (built through the Editor's build library).
 
@@ -97,12 +72,16 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
 1. **Engine** (done 2026-12-06): `native/engine.c`, `src/engine/`, tests, CI with a reproducibility check of `wasm/`.
 2. **Load and run a `.fea`** (done 2026-12-06): zip reader, manifest, dispatcher, `_`, callbacks, inputs/outputs,
    checkpoints, localStorage + `data.jsn`, `evalFile`, logged stubs for other natives, CLI default scenario.
-3. **Resources and natives**: `$`, timers, `translate`/`formatValue`, input values from resources; resource
-   catalogue with default values. Template scripts from `t.xml` compiled and run without UI, so their memory counts.
+3. **Resources and natives** (done 2026-12-06): resource store (values or functions of simulated time) feeding
+   inputs, `$.get`/`put`/`subscribe`; event queue (subscriptions, callbacks, `/Zapp/{zapp_index}/Event`,
+   `/Activity/Trigger`); timers on a simulated clock; `translate`/`formatValue` approximated; template scripts
+   (uiView onLoad/onActivate/onDeactivate, canvas `build`, `outputFormat` scripts, button handlers) run
+   without UI; `control(..., 'REFRESH')`. Not done: a resource catalogue with default values (moved to later;
+   the report lists the resources an app read without a value instead).
 4. **Memory detail**: heap-walk breakdown, largest blocks, churn per tick, leak slope, budget mode.
 5. **Calibration**: compare with numbers from a real watch (logs, memory-pool resources).
 
-Later: BLE (`appConn`), accelerometer.
+Later: BLE (`appConn`), accelerometer, a resource catalogue with default values, real `formatValue` formats.
 
 ## Decisions
 
@@ -140,6 +119,17 @@ Built packages (shipped, minified main.js), default scenario, lowmem, 2026-12-06
 | sky-map | 1,490 B | 3,973 | 4,365 | 13,410 (first evaluate: evalFile of the ephemeris) |
 | cgm | 837 B | 2,455 | 2,455 | 7,393 (evaluate; garbage piles up between ticks) |
 | GlucoseTrace | 4,131 B | 12,931 | 13,137 | 19,746 (onLoad) |
+
+With the template's scripts run (milestone 3), default scenario, 60 ticks, lowmem, 2026-12-06:
+
+| App | loaded | view open | tick 60 | after closing the view | highest peak |
+|---|---|---|---|---|---|
+| sky-map | 3,909 | 27,163 | 27,345 | 25,182 | 36,052 (evaluate) |
+| cgm | 2,455 | 2,892 | 2,892 | 2,892 | 7,830 (evaluate) |
+| GlucoseTrace | 12,931 | 20,100 | 20,100 | 19,916 | 23,046 (evaluate) |
+
+- **Template scripts can dominate.** sky-map's uiView onLoad (8 KB of source: star data and drawing code)
+  holds about 23 KB, six times main.js. Globals from onLoad stay after the view closes (there is no onUnload).
 
 Findings to follow up:
 - **GC timing matters.** The cgm app holds 2.5 KB but its peak climbs to 7.4 KB because garbage from each tick

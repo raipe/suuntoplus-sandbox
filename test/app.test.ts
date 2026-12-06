@@ -164,7 +164,7 @@ describe('App', () => {
     assert.equal(app.call('evaluate'), 1);
     assert.equal(app.call('onLoad'), undefined); // not implemented: not called
     assert.equal(app.call('evaluate'), 2);
-    assert.deepEqual(app.log, [{ kind: 'trace', text: 'top', callback: undefined }]);
+    assert.deepEqual(app.log, [{ kind: 'trace', text: 'top', callback: 'main.js' }]);
     app.dispose();
   });
 

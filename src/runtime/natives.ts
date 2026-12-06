@@ -1,29 +1,50 @@
-// Functions the watch provides to main.js.
+// Functions the watch provides to app scripts.
 //
-// Implemented: localStorage (getItem, setItem, getObject, setObject), evalFile, trace, systemEvent.
-// Everything else in the SuuntoPlus reference is installed as a stub that records the call and returns
-// undefined (or a plausible value where apps depend on one), so apps run and the report shows what
-// they needed.
+// Implemented: $ (get, put, subscribe, unsubscribe), control(target, 'REFRESH'), localStorage (getItem, setItem, getObject,
+// setObject), evalFile, setTimeout/clearTimeout (plus setInterval/clearInterval, which apps use though
+// the reference does not list them), trace, systemEvent.
+// Approximated: translate (returns its argument), formatValue (returns the value as text).
+// Everything else in the SuuntoPlus reference is a stub that records the call and returns undefined, so
+// apps run and the report shows what they needed.
 import { Engine, JsRef, type JsValue } from '../engine/engine.ts';
 import type { AppStorage } from './storage.ts';
 
-export type LogKind = 'trace' | 'systemEvent' | 'unimplemented' | 'error';
+export type LogKind = 'trace' | 'systemEvent' | 'unimplemented' | 'approximated' | 'resource' | 'error';
 
 export interface LogEntry {
   kind: LogKind;
   text: string;
-  /** The callback running when the entry was made, if any. */
+  /** What was running when the entry was made: a callback name, "timer", "subscription", ... */
   callback?: string;
+}
+
+/** What the natives need from the app: resources, the event queue and timers. */
+export interface NativeHost {
+  /** Current value of a resource (or app output); undefined if it has none. */
+  getResource(path: string): JsValue;
+  /** A put request: sets a resource, or triggers an app event for event paths. */
+  putResource(path: string, value: JsValue): void;
+  /** Subscribes `fn` (kept until unsubscribed; may be absent) to a resource; returns the token. */
+  subscribe(path: string, fn: JsRef | undefined): number;
+  unsubscribe(token: number): void;
+  /** Schedules `fn` (kept until it fires, or for good if repeating) on the simulated clock; returns its id. */
+  setTimer(fn: JsRef, ms: number, repeat: boolean): number;
+  clearTimer(id: number): void;
+  /** Calls `fn` with `args` after the current script, then releases it. */
+  defer(label: string, fn: JsRef, args: JsValue[]): void;
+  /** control(target, command): returns false if the command is not simulated. */
+  control(target: string, command: string): boolean;
 }
 
 export interface NativeContext {
   engine: Engine;
   storage: AppStorage;
   files: Map<string, Uint8Array>;
+  host: NativeHost;
   log(kind: LogKind, text: string): void;
 }
 
-/** Native functions from the SuuntoPlus reference that are not implemented yet. */
+/** Native functions from the SuuntoPlus reference that are not simulated yet. */
 const STUBS = [
   'unload',
   'playIndication',
@@ -36,15 +57,12 @@ const STUBS = [
   'last',
   'select',
   'navigate',
-  'control',
   'setStyle',
   'getStyle',
   'gaugeControl',
-  'setTimeout',
-  'clearTimeout',
 ] as const;
 
-function describe(v: JsValue): string {
+export function describe(v: JsValue): string {
   if (v instanceof JsRef) return '[function]';
   if (typeof v === 'string') return JSON.stringify(v);
   if (v instanceof Uint8Array) return `Uint8Array(${v.length})`;
@@ -60,12 +78,49 @@ function dropRefs(args: JsValue[]): void {
   for (const a of args) if (a instanceof JsRef) a.release();
 }
 
+function newObject(engine: Engine): JsRef {
+  return engine.evaluate('({})', { kind: 'expression', asRef: true }) as JsRef;
+}
+
 export function installNatives(ctx: NativeContext): void {
-  const { engine, storage, files, log } = ctx;
+  const { engine, storage, files, host, log } = ctx;
   const g = engine.global;
 
+  // $: resources
+  const dollar = newObject(engine);
+  engine.defineFunction(dollar, 'get', (path, cb) => {
+    const value = host.getResource(String(path));
+    if (cb instanceof JsRef) host.defer(`$.get callback`, cb, [value]);
+    return value;
+  });
+  engine.defineFunction(dollar, 'put', (path, value, cb, ...rest) => {
+    host.putResource(String(path), value instanceof JsRef ? undefined : value);
+    dropRefs([value, ...rest]);
+    if (cb instanceof JsRef) host.defer(`$.put callback`, cb, []);
+  });
+  engine.defineFunction(dollar, 'subscribe', (path, fn) => host.subscribe(String(path), fn instanceof JsRef ? fn : undefined));
+  engine.defineFunction(dollar, 'unsubscribe', (token) => {
+    if (typeof token === 'number') host.unsubscribe(token);
+  });
+  engine.set(g, '$', dollar);
+  dollar.release();
+
+  // Timers on the simulated clock.
+  const timer = (repeat: boolean) => (fn: JsValue, ms: JsValue, ...rest: JsValue[]) => {
+    dropRefs(rest);
+    if (!(fn instanceof JsRef)) return undefined;
+    return host.setTimer(fn, typeof ms === 'number' && ms > 0 ? ms : 0, repeat);
+  };
+  const clear = (id: JsValue) => {
+    if (typeof id === 'number') host.clearTimer(id);
+  };
+  engine.defineFunction(g, 'setTimeout', timer(false));
+  engine.defineFunction(g, 'setInterval', timer(true));
+  engine.defineFunction(g, 'clearTimeout', clear);
+  engine.defineFunction(g, 'clearInterval', clear);
+
   // localStorage
-  const ls = engine.evaluate('({})', { kind: 'expression', asRef: true }) as JsRef;
+  const ls = newObject(engine);
   engine.defineFunction(ls, 'getItem', (key) => storage.getItem(String(key)));
   engine.defineFunction(ls, 'setItem', (key, value) => {
     storage.setItem(String(key), value instanceof JsRef ? 'function' : String(value));
@@ -99,15 +154,23 @@ export function installNatives(ctx: NativeContext): void {
     dropRefs(args);
   });
 
-  // translate and formatValue return text; return something usable until they are implemented.
+  // translate and formatValue return text; approximate them so apps get strings of a realistic size.
   engine.defineFunction(g, 'translate', (text) => {
-    log('unimplemented', `translate(${describe(text)})`);
+    log('approximated', `translate(${describe(text)})`);
     return typeof text === 'string' ? text : String(text);
   });
-  engine.defineFunction(g, 'formatValue', (...args) => {
-    log('unimplemented', `formatValue(${args.map(describe).join(', ')})`);
-    dropRefs(args);
-    return args.length > 1 ? String(args[1]) : '';
+  engine.defineFunction(g, 'formatValue', (value, ...rest) => {
+    log('approximated', `formatValue(${[value, ...rest].map(describe).join(', ')})`);
+    dropRefs([value, ...rest]);
+    return typeof value === 'number' ? String(Math.round(value * 100) / 100) : String(value);
+  });
+
+  // control(target, 'REFRESH') rebuilds canvases; other commands are not simulated.
+  engine.defineFunction(g, 'control', (target, command, ...rest) => {
+    dropRefs(rest);
+    if (!host.control(String(target), String(command))) {
+      log('unimplemented', `control(${[target, command, ...rest].map(describe).join(', ')})`);
+    }
   });
 
   for (const name of STUBS) {
@@ -116,15 +179,4 @@ export function installNatives(ctx: NativeContext): void {
       dropRefs(args);
     });
   }
-
-  // $: resources (get, put, subscribe, unsubscribe). Stubs until resources are implemented.
-  const dollar = engine.evaluate('({})', { kind: 'expression', asRef: true }) as JsRef;
-  for (const name of ['get', 'put', 'subscribe', 'unsubscribe']) {
-    engine.defineFunction(dollar, name, (...args) => {
-      log('unimplemented', `$.${name}(${args.map(describe).join(', ')})`);
-      dropRefs(args);
-    });
-  }
-  engine.set(g, '$', dollar);
-  dollar.release();
 }

@@ -7,11 +7,26 @@
 //    it returns the dispatcher `function(_e, _, _d)`, which is kept; the outer function is dropped.
 // 3. Each callback is one dispatcher call: _e = event code, _ = the array, _d = the onEvent id.
 //
-// Assumptions: inputs and outputs start as 0; the `_` array keeps its identity across calls.
+// Events: script work that the watch does asynchronously (subscription notifications, $.get/$.put
+// callbacks, timers, events put to /Zapp/{zapp_index}/Event) is queued and run after the current
+// callback, before control returns to the host.
+//
+// Time: a simulated clock, in ms since load. tick() advances it by one second.
+//
+// Views: openView(template) runs the template's scripts in the app's heap, without rendering: uiView
+// onLoad and onActivate (global code), canvas build functions (with a drawing context that ignores
+// drawing), and outputFormat scripts (again on each tick). Button handlers run with pressButton().
+// closeView() runs onDeactivate and drops the subscriptions the view's scripts made.
+//
+// Assumptions: inputs and outputs start as 0 until their resource has a value; the `_` array keeps its
+// identity across calls; a new subscription gets the current value once, then every change;
+// /Dev/Time is UTC seconds.
 import { Engine, JsRef, type EngineVariant, type JsValue } from '../engine/engine.ts';
 import { CALLBACKS, readFea, type CallbackName, type FeaPackage, type Manifest } from './fea.ts';
-import { installNatives, type LogEntry, type LogKind } from './natives.ts';
+import { describe, installNatives, type LogEntry, type LogKind, type NativeHost } from './natives.ts';
+import { normalizePath, Resources, type ResourceValue } from './resources.ts';
 import { AppStorage } from './storage.ts';
+import { arrowToFunction, templateScripts, type TemplateScript } from './template.ts';
 
 export interface AppOptions {
   variant?: EngineVariant;
@@ -19,8 +34,14 @@ export interface AppOptions {
   memoryLimit?: number;
   /** localStorage values, applied over data.jsn (objects as objects, other values as strings). */
   storage?: Record<string, unknown>;
-  /** Initial input values by manifest name (default 0). */
+  /** Initial input values by manifest name (default: from their resources, else 0). */
   inputs?: Record<string, JsValue>;
+  /** Resource values by path, such as `{ '/Activity/Current/Speed': 3.2 }`. */
+  resources?: Record<string, ResourceValue>;
+  /** UTC time (seconds) at load, for /Dev/Time. Default 2026-06-01T08:00:00Z. */
+  startTime?: number;
+  /** Width and height of canvases given to build functions, in pixels. Default 466 (display q). */
+  canvasSize?: number;
 }
 
 /** Memory at a checkpoint. All byte figures are above the baseline. */
@@ -54,9 +75,46 @@ export interface MemoryReport {
   /** Size of the minified main.js. */
   mainJsBytes: number;
   checkpoints: Checkpoint[];
-  callbacks: Partial<Record<CallbackName, CallbackStats>>;
+  /** By main.js callback name, and "timer", "subscription", "$.get callback", "$.put callback". */
+  callbacks: Record<string, CallbackStats>;
   /** Allocations refused because of `memoryLimit`. */
   refused: number;
+}
+
+const DEFAULT_START_TIME = 1780300800; // 2026-06-01T08:00:00Z
+const EVENT_PATH = '/Zapp/0/Event';
+const LAP_PATH = '/Activity/Trigger';
+const OUTPUT_PREFIX = '/Zapp/0/Output/';
+const MAX_TASKS_PER_FLUSH = 10000;
+
+type Task =
+  | { kind: 'callback'; callback: CallbackName; eventId?: number }
+  | { kind: 'script'; label: string; fn: JsRef; args: JsValue[]; release: boolean };
+
+interface View {
+  file: string;
+  scripts: TemplateScript[];
+  builds: { fn: JsRef; id?: string }[];
+  formats: { fn: JsRef; input?: string }[];
+  /** Subscriptions made by the view's scripts, dropped when it closes. */
+  subscriptions: Set<number>;
+}
+
+/** Drawing context for canvas build functions: properties to set and methods that draw nothing. */
+const CANVAS_CONTEXT = `({width:0,height:0,lineWidth:1,lineCap:'butt',strokeStyle:'#FFF',fillStyle:'#FFF',font:'',
+textAlign:'left',textBaseline:'top',
+beginPath:function(){},closePath:function(){},moveTo:function(){},lineTo:function(){},arc:function(){},
+rect:function(){},stroke:function(){},fill:function(){},fillText:function(){},fillRect:function(){},
+strokeRect:function(){},clearRect:function(){},save:function(){},restore:function(){},translate:function(){},
+rotate:function(){},scale:function(){},quadraticCurveTo:function(){},bezierCurveTo:function(){},
+measureText:function(t){return {width:String(t).length*10}}})`;
+
+interface Timer {
+  id: number;
+  due: number;
+  ms: number;
+  repeat: boolean;
+  fn: JsRef;
 }
 
 async function readSource(source: string | Uint8Array | FeaPackage): Promise<FeaPackage> {
@@ -68,43 +126,71 @@ async function readSource(source: string | Uint8Array | FeaPackage): Promise<Fea
   return source;
 }
 
+/** Comparable form of a value, to detect changes. */
+function key(v: JsValue): string {
+  if (v instanceof JsRef) return `ref:${v.id}`;
+  if (v instanceof Uint8Array) return `bytes:${Array.from(v).join(',')}`;
+  return JSON.stringify(v) ?? 'undefined';
+}
+
 export class App {
   readonly engine: Engine;
   readonly package: FeaPackage;
   readonly manifest: Manifest;
   readonly storage: AppStorage;
+  /** Resource values the app reads; set them to drive inputs and subscriptions. */
+  readonly resources: Resources;
   /** Callbacks main.js implements. */
   readonly callbacks: readonly CallbackName[];
-  /** trace and systemEvent output, calls to unimplemented natives, callback errors. */
+  /** trace and systemEvent output, script errors, approximated and unimplemented native calls. */
   readonly log: LogEntry[];
   /** Engine bytes before main.js; see MemoryReport.baseline. */
-  readonly baseline: number;
+  baseline = 0;
 
   private readonly io: JsRef;
   private readonly inputIndex: Map<string, number>;
   private readonly outputIndex: Map<string, number>;
-  private dispatcher!: JsRef;
-  private running: CallbackName | undefined;
+  private readonly inputSources: Map<string, string[]>; // resource path -> input names
+  private dispatcher: JsRef | undefined;
+  private running: string | undefined;
+  private depth = 0;
+  private flushing = false;
+  private timeMs = 0;
+  private readonly startTime: number;
+  private canvasSize = 466;
+  private canvas: JsRef | undefined;
+  private view: View | undefined;
+  private readonly queue: Task[] = [];
+  private readonly subscriptions = new Map<number, { path: string; fn: JsRef | undefined }>();
+  private readonly timers = new Map<number, Timer>();
+  private nextId = 1;
+  private readonly delivered = new Map<string, string>(); // path -> key of the last value seen
+  private readonly missing = new Set<string>();
   private readonly checkpoints: Checkpoint[] = [];
-  private readonly callbackStats: Partial<Record<CallbackName, CallbackStats>> = {};
+  private readonly callbackStats: Record<string, CallbackStats> = {};
   private window = { peak: 0, largestRequest: 0, allocations: 0 };
 
-  private constructor(engine: Engine, pkg: FeaPackage, storage: AppStorage, io: JsRef, log: LogEntry[]) {
+  private constructor(engine: Engine, pkg: FeaPackage, storage: AppStorage, io: JsRef, log: LogEntry[], startTime: number) {
     this.engine = engine;
-    this.log = log;
     this.package = pkg;
     this.manifest = pkg.manifest;
     this.callbacks = pkg.callbacks;
     this.storage = storage;
     this.io = io;
+    this.log = log;
+    this.startTime = startTime;
+    this.resources = new Resources((path) => {
+      this.resourceChanged(path);
+      if (this.depth === 0 && this.dispatcher) this.flush(); // set by the host: deliver now
+    });
     const inputs = pkg.manifest.in ?? [];
     this.inputIndex = new Map(inputs.map((d, i) => [d.name, i]));
     this.outputIndex = new Map((pkg.manifest.out ?? []).map((d, i) => [d.name, inputs.length + i]));
-    engine.gc();
-    const s = engine.stats();
-    this.baseline = s.live;
-    engine.resetPeak();
-    this.window = { peak: s.live, largestRequest: 0, allocations: s.allocations };
+    this.inputSources = new Map();
+    for (const d of inputs) {
+      const p = normalizePath(d.source);
+      this.inputSources.set(p, [...(this.inputSources.get(p) ?? []), d.name]);
+    }
   }
 
   /** Loads a .fea (file path, bytes, or a package from readFea) and runs main.js's top level. */
@@ -118,12 +204,17 @@ export class App {
 
       const log: LogEntry[] = [];
       let app: App | undefined;
-      installNatives({
-        engine,
-        storage,
-        files: pkg.files,
-        log: (kind: LogKind, text: string) => log.push({ kind, text, callback: app?.running }),
-      });
+      const host: NativeHost = {
+        getResource: (path) => app!.getResource(path),
+        putResource: (path, value) => app!.putResource(path, value),
+        subscribe: (path, fn) => app!.subscribe(path, fn),
+        unsubscribe: (token) => app!.unsubscribe(token),
+        setTimer: (fn, ms, repeat) => app!.setTimer(fn, ms, repeat),
+        clearTimer: (id) => app!.clearTimer(id),
+        defer: (label, fn, args) => app!.enqueue({ kind: 'script', label, fn, args, release: true }),
+        control: (target, command) => app!.control(target, command),
+      };
+      installNatives({ engine, storage, files: pkg.files, host, log: (kind, text) => app!.addLog(kind, text) });
 
       const size = (pkg.manifest.in?.length ?? 0) + (pkg.manifest.out?.length ?? 0);
       const makeArray = engine.evaluate('(function (n) { var a = []; for (var i = 0; i < n; i++) a.push(0); return a; })', {
@@ -133,14 +224,32 @@ export class App {
       const io = engine.call(makeArray, [size], { asRef: true }) as JsRef;
       makeArray.release();
 
-      app = new App(engine, pkg, storage, io, log);
+      app = new App(engine, pkg, storage, io, log, options.startTime ?? DEFAULT_START_TIME);
+      app.canvasSize = options.canvasSize ?? 466;
+      app.canvas = engine.evaluate(CANVAS_CONTEXT, { kind: 'expression', name: 'canvas', asRef: true }) as JsRef;
+      const start = app.startTime;
+      app.resources.set('/Dev/Time', (t) => start + Math.floor(t / 1000));
+      for (const [path, value] of Object.entries(options.resources ?? {})) app.resources.set(path, value);
       for (const [name, value] of Object.entries(options.inputs ?? {})) app.setInput(name, value);
+      for (const d of pkg.manifest.in ?? []) {
+        const p = normalizePath(d.source);
+        if (!(d.name in (options.inputs ?? {})) && app.resources.get(p, 0) === undefined) app.noteMissing(p);
+      }
+
+      engine.gc();
+      const s = engine.stats();
+      app.baseline = s.live;
+      engine.resetPeak();
+      app.window = { peak: s.live, largestRequest: 0, allocations: s.allocations };
       if (options.memoryLimit !== undefined) engine.setHeapLimit(app.baseline + options.memoryLimit);
 
       const main = engine.evaluate(pkg.mainJs, { kind: 'functionBody', name: 'main.js', asRef: true }) as JsRef;
       app.checkpoint('compiled');
+      app.running = 'main.js';
       app.dispatcher = engine.call(main, [], { asRef: true }) as JsRef;
+      app.running = undefined;
       main.release();
+      app.flush();
       app.checkpoint('loaded');
       return app;
     } catch (e) {
@@ -149,41 +258,94 @@ export class App {
     }
   }
 
+  /** Simulated time in ms since load. */
+  get time(): number {
+    return this.timeMs;
+  }
+
   /** Whether main.js implements the callback. */
   has(callback: CallbackName): boolean {
     return this.callbacks.includes(callback);
   }
 
   /**
-   * Runs a callback, as the watch would. Does nothing (returns undefined) if main.js does not implement
-   * it. `eventId` is passed to onEvent. Errors are logged and rethrown as JsError.
+   * Runs a main.js callback, as the watch would, then the events it caused (subscriptions, timers due,
+   * ...). Does nothing (returns undefined) if main.js does not implement it. `eventId` is passed to
+   * onEvent. Errors are logged and rethrown as JsError.
    */
   call(callback: CallbackName, eventId?: number): JsValue {
     if (!this.has(callback)) return undefined;
-    this.absorbPeak();
-    const before = this.engine.stats();
-    const stats = (this.callbackStats[callback] ??= { calls: 0, errors: 0, maxPeak: 0, maxLargestRequest: 0, maxAllocations: 0 });
-    stats.calls++;
-    this.running = callback;
     try {
-      return this.engine.call(this.dispatcher, [CALLBACKS[callback], this.io, eventId]);
-    } catch (e) {
-      stats.errors++;
-      this.log.push({ kind: 'error', text: e instanceof Error ? e.message : String(e), callback });
-      throw e;
+      return this.runScript(callback, () => this.engine.call(this.dispatcher!, [CALLBACKS[callback], this.io, eventId]));
     } finally {
-      this.running = undefined;
-      const after = this.engine.stats();
-      stats.maxPeak = Math.max(stats.maxPeak, after.peak - this.baseline);
-      stats.maxLargestRequest = Math.max(stats.maxLargestRequest, after.largestRequest);
-      stats.maxAllocations = Math.max(stats.maxAllocations, after.allocations - before.allocations);
-      this.absorbPeak();
+      this.afterScript();
     }
   }
 
-  /** One second of exercise time: runs evaluate. */
-  tick(): void {
-    this.call('evaluate');
+  /**
+   * Advances the simulated clock by `seconds` (default 1). Each second: time-dependent resources update
+   * (notifying subscribers and inputs), evaluate runs, and timers that came due fire.
+   */
+  tick(seconds = 1): void {
+    for (let i = 0; i < seconds; i++) {
+      this.timeMs += 1000;
+      for (const path of this.resources.dynamicPaths()) this.resourceChanged(path);
+      if (this.has('evaluate')) this.enqueue({ kind: 'callback', callback: 'evaluate' });
+      this.queueDueTimers();
+      this.flush();
+      this.updateFormats();
+    }
+  }
+
+  /** The open view's template file, if any. */
+  get openTemplate(): string | undefined {
+    return this.view?.file;
+  }
+
+  /**
+   * Opens a view: runs a template's scripts as the watch does when it shows it (see the top of this
+   * file). `template` is a name as getUserInterface returns it ("t") or a file name ("t.xml"). Script
+   * errors are logged and counted, not thrown. A view already open is closed first.
+   */
+  openView(template: string): void {
+    if (this.view) this.closeView();
+    const file = template.endsWith('.xml') ? template : `${template}.xml`;
+    const bytes = this.package.files.get(file);
+    if (!bytes) throw new Error(`no template ${file} in the package`);
+    const view: View = { file, scripts: templateScripts(new TextDecoder().decode(bytes)), builds: [], formats: [], subscriptions: new Set() };
+    this.view = view;
+    for (const kind of ['onLoad', 'onActivate'] as const) {
+      for (const s of view.scripts) if (s.kind === kind) this.runViewProgram(`${file} ${kind}`, s.source);
+    }
+    for (const s of view.scripts) {
+      if (s.kind !== 'build' && s.kind !== 'outputFormat') continue;
+      const fn = this.guarded(`${file} ${s.kind}`, () =>
+        this.engine.evaluate(arrowToFunction(s.source), { kind: 'expression', name: `${file} ${s.kind}`, asRef: true }),
+      );
+      if (!(fn instanceof JsRef)) continue;
+      if (s.kind === 'build') view.builds.push({ fn, id: s.id });
+      else view.formats.push({ fn, input: s.detail });
+    }
+    this.refreshCanvases();
+    this.updateFormats();
+  }
+
+  /** Runs a button handler of the open view, such as ("up", "onClick"). Returns false if there is none. */
+  pressButton(button: string, event = 'onClick'): boolean {
+    const scripts = this.view?.scripts.filter((s) => s.kind === 'button' && s.detail === `${button} ${event}`) ?? [];
+    for (const s of scripts) this.runViewProgram(`${this.view!.file} ${button} ${event}`, s.source);
+    return scripts.length > 0;
+  }
+
+  /** Closes the open view: runs onDeactivate, drops the view's subscriptions and compiled scripts. */
+  closeView(): void {
+    const view = this.view;
+    if (!view) return;
+    for (const s of view.scripts) if (s.kind === 'onDeactivate') this.runViewProgram(`${view.file} onDeactivate`, s.source);
+    this.view = undefined;
+    for (const token of view.subscriptions) this.unsubscribe(token);
+    for (const b of view.builds) b.fn.release();
+    for (const f of view.formats) f.fn.release();
   }
 
   setInput(name: string, value: JsValue): void {
@@ -203,6 +365,11 @@ export class App {
     const out: Record<string, JsValue> = {};
     for (const name of this.outputIndex.keys()) out[name] = this.getOutput(name);
     return out;
+  }
+
+  /** Resource paths the app read or subscribed to while they had no value, and input sources without one. */
+  missingResources(): string[] {
+    return [...this.missing].sort();
   }
 
   /**
@@ -241,7 +408,241 @@ export class App {
     this.engine.dispose();
   }
 
+  // ---- natives' host side ----
+
+  private getResource(path: string): JsValue {
+    const p = normalizePath(path);
+    if (p.startsWith(OUTPUT_PREFIX)) {
+      const name = p.slice(OUTPUT_PREFIX.length);
+      if (this.outputIndex.has(name)) return this.getOutput(name);
+    }
+    const value = this.resources.get(p, this.timeMs);
+    if (value === undefined) this.noteMissing(p);
+    return value;
+  }
+
+  private putResource(path: string, value: JsValue): void {
+    const p = normalizePath(path);
+    if (p === EVENT_PATH) {
+      if (this.has('onEvent')) this.enqueue({ kind: 'callback', callback: 'onEvent', eventId: Number(value) });
+      return;
+    }
+    if (p === LAP_PATH) {
+      if (this.has('onLap')) this.enqueue({ kind: 'callback', callback: 'onLap' });
+      return;
+    }
+    if (p.startsWith(OUTPUT_PREFIX)) {
+      const name = p.slice(OUTPUT_PREFIX.length);
+      if (this.outputIndex.has(name)) {
+        this.engine.set(this.io, this.outputIndex.get(name)!, value);
+        return;
+      }
+    }
+    this.addLog('resource', `$.put ${p} ${describe(value)}`);
+    this.resources.set(p, value);
+  }
+
+  private subscribe(path: string, fn: JsRef | undefined): number {
+    const p = normalizePath(path);
+    const token = this.nextId++;
+    this.subscriptions.set(token, { path: p, fn });
+    if (this.view && this.running?.startsWith(this.view.file)) this.view.subscriptions.add(token);
+    const value = this.getResource(p);
+    if (value !== undefined) this.delivered.set(p, key(value));
+    if (fn && value !== undefined) this.enqueue({ kind: 'script', label: 'subscription', fn, args: [value], release: false });
+    return token;
+  }
+
+  private unsubscribe(token: number): void {
+    const s = this.subscriptions.get(token);
+    if (!s) return;
+    this.subscriptions.delete(token);
+    s.fn?.release();
+  }
+
+  private setTimer(fn: JsRef, ms: number, repeat: boolean): number {
+    const id = this.nextId++;
+    this.timers.set(id, { id, due: this.timeMs + ms, ms, repeat, fn });
+    return id;
+  }
+
+  private clearTimer(id: number): void {
+    const t = this.timers.get(id);
+    if (!t) return;
+    this.timers.delete(id);
+    t.fn.release();
+  }
+
+  private control(target: string, command: string): boolean {
+    if (command !== 'REFRESH') return false;
+    this.refreshCanvases(target);
+    return true;
+  }
+
+  // ---- views ----
+
+  /** Runs template program code in the global scope. */
+  private runViewProgram(label: string, source: string): void {
+    // The trailing statement makes the completion value undefined, so nothing is converted back.
+    this.guarded(label, () => this.engine.evaluate(`${source}\n;void 0;`, { kind: 'program', name: label }));
+  }
+
+  /** Calls the build functions of the open view's canvases (those with id `#id`, if given). */
+  private refreshCanvases(target?: string): void {
+    const view = this.view;
+    if (!view || !this.canvas) return;
+    const id = target?.startsWith('#') ? target.slice(1) : undefined;
+    for (const b of view.builds) {
+      if (id !== undefined && b.id !== id) continue;
+      this.engine.set(this.canvas, 'width', this.canvasSize);
+      this.engine.set(this.canvas, 'height', this.canvasSize);
+      this.guarded(`${view.file} build`, () => this.engine.call(b.fn, [this.canvas!]));
+    }
+  }
+
+  /** Formats the open view's eval elements that use outputFormat scripts, with their current input. */
+  private updateFormats(): void {
+    const view = this.view;
+    if (!view) return;
+    for (const f of view.formats) {
+      const value = f.input ? this.getResource(f.input) : undefined;
+      this.guarded(`${view.file} outputFormat`, () => this.engine.call(f.fn, [value]));
+    }
+  }
+
+  /** Runs script work started by the host: errors are logged and counted, then queued work runs. */
+  private guarded(label: string, run: () => JsValue): JsValue {
+    try {
+      return this.runScript(label, run);
+    } catch {
+      return undefined; // logged by runScript
+    } finally {
+      this.afterScript();
+    }
+  }
+
+  // ---- event loop ----
+
+  private enqueue(task: Task): void {
+    this.queue.push(task);
+  }
+
+  /** A resource may have changed: update inputs fed from it and notify subscribers. */
+  private resourceChanged(path: string): void {
+    const value = this.resources.get(path, this.timeMs);
+    const k = key(value);
+    if (this.delivered.get(path) === k) return;
+    this.delivered.set(path, k);
+    for (const name of this.inputSources.get(path) ?? []) if (value !== undefined) this.setInput(name, value);
+    if (value === undefined) return; // no content: handlers are not called
+    for (const s of this.subscriptions.values()) {
+      if (s.path === path && s.fn) this.enqueue({ kind: 'script', label: 'subscription', fn: s.fn, args: [value], release: false });
+    }
+  }
+
+  /** After a script: notify subscribers of changed outputs, then run queued work (outermost call only). */
+  private afterScript(): void {
+    this.notifyOutputs();
+    if (this.depth === 0) this.flush();
+  }
+
+  private notifyOutputs(): void {
+    for (const s of this.subscriptions.values()) {
+      if (!s.fn || !s.path.startsWith(OUTPUT_PREFIX)) continue;
+      const value = this.getResource(s.path);
+      const k = key(value);
+      if (this.delivered.get(s.path) === k) continue;
+      this.delivered.set(s.path, k);
+      if (value !== undefined) this.enqueue({ kind: 'script', label: 'subscription', fn: s.fn, args: [value], release: false });
+    }
+  }
+
+  private queueDueTimers(): void {
+    const due = [...this.timers.values()].filter((t) => t.due <= this.timeMs).sort((a, b) => a.due - b.due || a.id - b.id);
+    for (const t of due) {
+      let fires = 1;
+      if (t.repeat) {
+        const step = Math.max(t.ms, 1);
+        fires = Math.min(1000, Math.floor((this.timeMs - t.due) / step) + 1);
+        t.due += fires * step;
+      } else {
+        this.timers.delete(t.id);
+      }
+      for (let i = 0; i < fires; i++) {
+        this.enqueue({ kind: 'script', label: 'timer', fn: t.fn, args: [], release: !t.repeat && i === fires - 1 });
+      }
+    }
+  }
+
+  /** Runs queued work until none is left. */
+  private flush(): void {
+    if (this.flushing) return;
+    this.flushing = true;
+    try {
+      for (let n = 0; this.queue.length > 0; n++) {
+        if (n === MAX_TASKS_PER_FLUSH) {
+          this.addLog('error', `more than ${MAX_TASKS_PER_FLUSH} queued events in a row; dropping the rest (an event loop?)`);
+          this.queue.length = 0;
+          break;
+        }
+        const task = this.queue.shift()!;
+        try {
+          if (task.kind === 'callback') {
+            if (this.has(task.callback)) {
+              this.runScript(task.callback, () => this.engine.call(this.dispatcher!, [CALLBACKS[task.callback], this.io, task.eventId]));
+            }
+          } else {
+            this.runScript(task.label, () => this.engine.call(task.fn, task.args));
+          }
+        } catch {
+          // logged by runScript
+        } finally {
+          if (task.kind === 'script' && task.release) task.fn.release();
+          this.notifyOutputs();
+        }
+      }
+    } finally {
+      this.flushing = false;
+    }
+  }
+
+  /** Runs one piece of script with memory statistics under `label`. */
+  private runScript<T>(label: string, run: () => T): T {
+    this.absorbPeak();
+    const before = this.engine.stats();
+    const stats = (this.callbackStats[label] ??= { calls: 0, errors: 0, maxPeak: 0, maxLargestRequest: 0, maxAllocations: 0 });
+    stats.calls++;
+    const outer = this.running;
+    this.running = label;
+    this.depth++;
+    try {
+      return run();
+    } catch (e) {
+      stats.errors++;
+      this.addLog('error', e instanceof Error ? e.message : String(e));
+      throw e;
+    } finally {
+      this.depth--;
+      this.running = outer;
+      const after = this.engine.stats();
+      stats.maxPeak = Math.max(stats.maxPeak, after.peak - this.baseline);
+      stats.maxLargestRequest = Math.max(stats.maxLargestRequest, after.largestRequest);
+      stats.maxAllocations = Math.max(stats.maxAllocations, after.allocations - before.allocations);
+      this.absorbPeak();
+    }
+  }
+
   // ---- internals ----
+
+  private addLog(kind: LogKind, text: string): void {
+    this.log.push({ kind, text, callback: this.running });
+  }
+
+  private noteMissing(path: string): void {
+    if (this.missing.has(path)) return;
+    this.missing.add(path);
+    this.addLog('resource', `no value for ${path}`);
+  }
 
   private index(map: Map<string, number>, name: string, kind: string): number {
     const i = map.get(name);
@@ -257,4 +658,3 @@ export class App {
     this.engine.resetPeak();
   }
 }
-

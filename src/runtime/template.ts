@@ -1,0 +1,102 @@
+// Compiled templates (*.xml in a .fea): the HTML templates after the build, where every attribute has
+// become a child element (<div><id>x</id>...</div>). The sandbox does not render them; it finds the
+// scripts in them, which run in the app's JS heap and so count toward its memory.
+//
+// Scripts:
+//   onLoad, onActivate, onDeactivate   program code, run in the global scope (scripts share globals)
+//   build (canvas objects)            `ctx => expr`, called with a drawing context
+//   outputFormat "script x => expr"   called with the eval element's input value
+//   onClick, onLongPressStart, ...    button handlers (in <userInput><pushButton>)
+
+export interface XmlElement {
+  name: string;
+  children: XmlElement[];
+  /** Text content directly inside the element. */
+  text: string;
+  parent?: XmlElement;
+}
+
+const ENTITIES: Record<string, string> = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
+
+function decode(s: string): string {
+  return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) => {
+    if (e[0] === '#') return String.fromCodePoint(e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10));
+    return ENTITIES[e] ?? m;
+  });
+}
+
+/** Parses the build's XML: elements and text only (no attributes are used in it). */
+export function parseXml(xml: string): XmlElement {
+  const root: XmlElement = { name: '#document', children: [], text: '' };
+  let cur = root;
+  const re = /<!\[CDATA\[([\s\S]*?)\]\]>|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<\/([^>\s]+)\s*>|<([^>\s/]+)[^>]*?(\/?)>|([^<]+)/g;
+  for (const m of xml.matchAll(re)) {
+    if (m[1] !== undefined) cur.text += m[1];
+    else if (m[2] !== undefined) {
+      if (cur.name !== m[2] || !cur.parent) throw new Error(`template: unexpected </${m[2]}>`);
+      cur = cur.parent;
+    } else if (m[3] !== undefined) {
+      const el: XmlElement = { name: m[3], children: [], text: '', parent: cur };
+      cur.children.push(el);
+      if (m[4] !== '/') cur = el;
+    } else if (m[5] !== undefined) cur.text += decode(m[5]);
+  }
+  if (cur !== root) throw new Error(`template: <${cur.name}> is not closed`);
+  return root;
+}
+
+export type ScriptKind = 'onLoad' | 'onActivate' | 'onDeactivate' | 'build' | 'outputFormat' | 'button';
+
+export interface TemplateScript {
+  kind: ScriptKind;
+  /** Program code, or for build/outputFormat the arrow function's source. */
+  source: string;
+  /** Element the script belongs to, such as "uiView" or "object". */
+  element: string;
+  /** build: object type ("canvas"); outputFormat: eval input path; button: "<button name> <event>". */
+  detail?: string;
+  /** build: the object's id, for control('#id', 'REFRESH'). */
+  id?: string;
+}
+
+const PROGRAM_EVENTS = new Set(['onLoad', 'onActivate', 'onDeactivate']);
+const NOT_HANDLERS = new Set(['name', 'type', 'id', 'class', 'style']);
+
+function childText(el: XmlElement, name: string): string | undefined {
+  return el.children.find((c) => c.name === name)?.text.trim();
+}
+
+/** The scripts of a template, in document order. */
+export function templateScripts(xml: string): TemplateScript[] {
+  const out: TemplateScript[] = [];
+  const walk = (el: XmlElement) => {
+    for (const c of el.children) {
+      const source = c.text.trim();
+      if (PROGRAM_EVENTS.has(c.name) && c.children.length === 0 && source) {
+        out.push({ kind: c.name as ScriptKind, source, element: el.name });
+      } else if (c.name === 'build' && el.name === 'object' && source) {
+        out.push({ kind: 'build', source, element: el.name, detail: childText(el, 'type'), id: childText(el, 'id') });
+      } else if (c.name === 'outputFormat' && source.startsWith('script ')) {
+        out.push({ kind: 'outputFormat', source: source.slice(7).trim(), element: el.name, detail: childText(el, 'input') });
+      } else if (el.name === 'pushButton' && /^on[A-Z]/.test(c.name) && !NOT_HANDLERS.has(c.name) && source) {
+        out.push({ kind: 'button', source, element: el.name, detail: `${childText(el, 'name') ?? '?'} ${c.name}` });
+      }
+      walk(c);
+    }
+  };
+  walk(parseXml(xml));
+  return out;
+}
+
+/**
+ * Turns `x => expr` (or `(a, b) => expr`, or `x => { body }`) into an ES5 function expression; returns
+ * other source unchanged. Template scripts use arrow functions, which Duktape does not support, so the
+ * firmware must convert them in a similar way.
+ */
+export function arrowToFunction(source: string): string {
+  const m = /^\s*(?:\(([^)]*)\)|([A-Za-z_$][\w$]*))\s*=>\s*([\s\S]*)$/.exec(source);
+  if (!m) return source;
+  const params = (m[1] ?? m[2] ?? '').trim();
+  const body = m[3]!.trim();
+  return body.startsWith('{') ? `(function(${params})${body})` : `(function(${params}){return (${body}\n);})`;
+}
