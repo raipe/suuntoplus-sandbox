@@ -6,6 +6,8 @@
 // Approximated: translate (returns its argument), formatValue (returns the value as text).
 // Everything else in the SuuntoPlus reference is a stub that records the call and returns undefined, so
 // apps run and the report shows what they needed.
+// Removed: Date. Apps on the watch have none (typeof Date is "undefined" in a template script). Only the
+// global is deleted: the engine still holds the constructor and prototype, so they stay in the baseline.
 import { Engine, JsRef, type JsValue } from '../engine/engine.ts';
 import type { AppStorage } from './storage.ts';
 
@@ -154,8 +156,10 @@ export function installNatives(ctx: NativeContext): void {
     log('trace', args.map((a) => (typeof a === 'string' ? a : describe(a))).join(' '));
     dropRefs(args);
   });
+  // As on the watch: the arguments run together, strings as they are, numbers with three decimals
+  // (systemEvent('done ', 1) logs "done 1.000").
   engine.defineFunction(g, 'systemEvent', (...args) => {
-    log('systemEvent', args.map(describe).join(' '));
+    log('systemEvent', args.map((a) => (typeof a === 'string' ? a : typeof a === 'number' ? a.toFixed(3) : describe(a))).join(''));
     dropRefs(args);
   });
 
@@ -184,4 +188,6 @@ export function installNatives(ctx: NativeContext): void {
       dropRefs(args);
     });
   }
+
+  engine.evaluate('delete this.Date;', { name: 'natives' });
 }
