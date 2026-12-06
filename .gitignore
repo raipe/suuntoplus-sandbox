@@ -3,3 +3,5 @@ vendor/
 prototype/build/
 node_modules/
 dist/
+test/apps/**/*.fea
+test/apps/**/*.dev
