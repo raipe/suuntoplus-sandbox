@@ -30,7 +30,7 @@ describe('heap walk', () => {
       const added = after.items.filter((i) => !before.items.some((b) => b.id === i.id));
       const u8 = added.find((i) => i.description === 'Uint8Array(4000)');
       assert.equal(u8?.kind, 'buffer');
-      if (variant === 'lowmem') assert.equal(u8?.bytes, 4068);
+      if (variant === 'lowmem') assert.equal(u8?.bytes, 4052);
       assert.ok(added.some((i) => i.kind === 'string' && i.description.startsWith('abcabc')));
       assert.ok(added.some((i) => i.kind === 'object' && i.description === 'Object {alpha, beta}'));
       assert.ok(added.some((i) => i.kind === 'array' && i.description === 'length 3'));

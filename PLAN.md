@@ -93,12 +93,10 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
      failed, and freeing ~13 KB gave back one 1 KB block. The allocator is limited by contiguous space.
    - The firmware logs each failed allocation (`ERR DUKTAPE : JSalloc:<bytes>`). A failed allocation's
      error reads `Error: 1`, as in the lowmem build (no verbose errors).
-   - `Uint8Array(1024)`'s data asked for 1,036 B: a 12-byte buffer header. The sandbox's lowmem build asks
-     for 1,040 (16: flags, a 16-bit refcount padded to 4, and two 32-bit heap pointers). Alignment does not
-     change that (tried 4: same sizes). 12 is what 16-bit heap pointers (`DUK_USE_HEAPPTR16`, pointer
-     compression) give: 4 + 2 + 2 + 2, padded to 12. If the watch uses them, every heap item is 4 B smaller
-     there, and objects and strings have more 16-bit fields. Not built yet: it needs pointer encode/decode
-     functions over a heap of at most 256 KB.
+   - `Uint8Array(1024)`'s data asked for 1,036 B: a 12-byte buffer header. Only 16-bit heap pointers
+     (`DUK_USE_HEAPPTR16`, pointer compression) with 4-byte alignment give that: flags 4, refcount 2, next 2,
+     prev 2, padded to 12. With 32-bit pointers the header is 16 whatever the alignment, and with 8-byte
+     alignment it pads to 16 anyway. lowmem now builds with both (see Decisions).
    - Also learned: `systemEvent` output appears as `EVT UI_FRAMEWORK : JS <text>`; `$.get` returns `true`
      and passes the value only to its handler (the sandbox now does the same).
    Ideas: ask Suunto about a way to read the script heap; the firmware's `JSalloc` log lines when an app
@@ -119,11 +117,17 @@ Later: BLE (`appConn`), accelerometer, a resource catalogue with default values,
 - **Template scripts** are compiled and run (without UI) so their memory is counted (2026-12-06).
 - **Name**: `suuntoplus-sandbox`, one package; GitHub first, npm maybe later (2026-12-06).
 - **License**: MIT. Duktape is MIT too; its license must ship with the `.wasm` (2026-12-06).
+- **Pointer compression in lowmem** (2026-12-06): 16-bit heap pointers and 4-byte alignment, because the
+  watch's buffer header (12 bytes) matches only that. Objects and buffers got smaller (a buffer's header by
+  4 B, an object with one property by 16 B); strings did not, they keep a full next pointer. The heap is a
+  256 KB arena (what 16-bit pointers / 4 can address) with a best-fit allocator of our own; the watch's
+  allocator is unknown, so where fragmentation makes allocations fail is not modelled. Unbounded recursion
+  now runs out of memory before Duktape's call depth limit, as on a ~130 KB watch heap.
 
 ## Measurements so far
 
 From the prototype (2026-12-05) and the engine tests: bytes kept after GC, wasm32 vs the same config built
-natively for 64-bit.
+natively for 64-bit. Measured before pointer compression; lowmem's baseline is now 22,960.
 
 | Script | wasm lowmem | native 64-bit lowmem | ratio |
 |---|---|---|---|
@@ -132,11 +136,13 @@ natively for 64-bit.
 | cgm `main.js` (source form) | 538 | 842 | 0.64 |
 | GlucoseTrace `main.js` (source form) | 10,848 | 14,864 | 0.73 |
 
-- `Uint8Array(4000)` costs exactly 4,068 B in lowmem, the same as sp-mem's estimate. On a Race S, seven
-  fit and the eighth did not (matram, forum 15279), which is consistent with it but does not measure it.
+- `Uint8Array(4000)` cost 4,068 B in lowmem then, the same as sp-mem's estimate; with pointer compression
+  it is 4,052. On a Race S, seven fit and the eighth did not (matram, forum 15279), which is consistent with
+  both but measures neither.
 - The 0.64-0.73 ratios match the 0.66-0.74 that sp-mem reports for its 32-bit estimate.
 
-Built packages (shipped, minified main.js), default scenario, lowmem, 2026-12-06. Bytes above the baseline.
+Built packages (shipped, minified main.js), default scenario, lowmem, 2026-12-06, before pointer
+compression. Bytes above the baseline.
 
 | App | main.js | loaded | steady | highest peak |
 |---|---|---|---|---|
@@ -144,13 +150,17 @@ Built packages (shipped, minified main.js), default scenario, lowmem, 2026-12-06
 | cgm | 837 B | 2,455 | 2,455 | 7,393 (evaluate; garbage piles up between ticks) |
 | GlucoseTrace | 4,131 B | 12,931 | 13,137 | 19,746 (onLoad) |
 
-With the template's scripts run (milestone 3), default scenario, 60 ticks, lowmem, 2026-12-06:
+With the template's scripts run (milestone 3), default scenario, 60 ticks, lowmem with pointer
+compression, 2026-12-06:
 
 | App | loaded | view open | tick 60 | after closing the view | highest peak |
 |---|---|---|---|---|---|
-| sky-map | 3,909 | 27,163 | 27,345 | 25,182 | 36,052 (evaluate) |
-| cgm | 2,455 | 2,892 | 2,892 | 2,892 | 7,830 (evaluate) |
-| GlucoseTrace | 12,931 | 20,100 | 20,100 | 19,916 | 23,046 (evaluate) |
+| sky-map | 3,745 | 26,011 | 26,181 | 24,326 | 34,592 (evaluate) |
+| cgm | 2,291 | 2,684 | 2,684 | 2,684 | 7,014 (evaluate) |
+| GlucoseTrace | 12,399 | 19,196 | 19,196 | 19,056 | 21,886 (evaluate) |
+
+Pointer compression took 4-11% off these (sky-map 27,345 → 26,181 at tick 60, GlucoseTrace 20,100 → 19,196,
+cgm 2,892 → 2,684).
 
 - **Template scripts can dominate.** sky-map's uiView onLoad (8 KB of source: star data and drawing code)
   holds about 23 KB, six times main.js. Globals from onLoad stay after the view closes (there is no onUnload).
@@ -159,14 +169,14 @@ Breakdown (milestone 4), lowmem, with the view open:
 
 | App | total | function code | function instances | strings | objects + arrays | buffers | functions by source |
 |---|---|---|---|---|---|---|---|
-| sky-map | 27,345 | 13,916 | 1,596 | 2,339 | 4,148 | 4,202 | t.xml onLoad 12,008, main.js 2,976 |
-| GlucoseTrace | 20,100 | 13,040 | 1,532 | 2,452 | 1,896 | 512 | main.js 9,880, q.xml onLoad 4,560 |
+| sky-map | 26,181 | 13,844 | 1,164 | 2,339 | 3,548 | 4,170 | t.xml onLoad 11,700, main.js 2,892 |
+| GlucoseTrace | 19,196 | 12,972 | 1,124 | 2,452 | 1,528 | 464 | main.js 9,600, q.xml onLoad 4,392 |
 
 - **Compiled code is the largest part**: half of sky-map's memory, two thirds of GlucoseTrace's. Bytecode is
   4 bytes per instruction, plus constants; it stays as long as the function can be called. Code that runs once (setup,
   tables built at load) costs its full size for the whole exercise unless it lives in an ext file.
-- **Each function value also costs**: an instance (~100 B in lowmem), and, for functions used as values, a
-  `prototype` object (~52 B).
+- **Each function value also costs**: an instance (64 B for a one-argument function in lowmem), and, for
+  functions used as values, a `prototype` object (36 B).
 
 Findings to follow up:
 - **GC timing matters.** The cgm app holds 2.5 KB but its peak climbs to 7.4 KB because garbage from each tick

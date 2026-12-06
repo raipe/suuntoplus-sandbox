@@ -33,15 +33,15 @@ with a heap budget; `--json <file>` writes everything as JSON. `--help` lists al
 ```
 What the app holds (bytes above the baseline, after GC)
   kind                 loaded     view   tick 30
-  function code         2,700   13,916    13,916
-  buffers                   0    4,202     4,202
-  objects                 336    2,972     2,972
+  function code         2,688   13,844    13,844
+  buffers                   0    4,170     4,170
+  objects                 272    2,504     2,504
   ...
-Functions by source (tick 30): t.xml onLoad 12,008, main.js 2,976, t.xml build 528
+Functions by source (tick 30): t.xml onLoad 11,700, main.js 2,892, t.xml build 416
 Largest items (tick 30):
-  function code   3,740   t.xml onLoad, function 10
-  buffers         3,632   Float32Array(891)
-  function code   2,312   main.js, function 3
+  function code   3,736   t.xml onLoad, function 10
+  buffers         3,616   Float32Array(891)
+  function code   2,308   main.js, function 3
 ```
 
 Functions are named by where their code was compiled from and their place in it (function 3 is the third
@@ -111,8 +111,10 @@ engine.dispose();
 - `heapWalk()` lists every string, object and buffer with its bytes, a description and, for functions and
   code, the source it was compiled from (the `name` given to `evaluate`).
 
-Variants: `lowmem` (default) is Duktape's low-memory configuration, the closest known match to the watch;
-`default` is Duktape's stock configuration, an upper bound. Both are 32-bit builds with 8-byte values.
+Variants: `lowmem` (default) is Duktape's low-memory configuration with 16-bit heap pointers and 4-byte
+alignment, the closest known match to the watch (its buffer headers match the watch's to the byte). Its heap
+is one 256 KB arena, which those pointers can address. `default` is Duktape's stock configuration, an upper
+bound. Both are 32-bit builds with 8-byte values.
 
 ## Development
 
