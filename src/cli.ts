@@ -3,14 +3,15 @@
 import { writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import type { JsValue } from './engine/engine.ts';
-import { App } from './runtime/app.ts';
+import { App, type Checkpoint } from './runtime/app.ts';
+import { KIND_LABELS, type Breakdown, type BreakdownKind } from './runtime/breakdown.ts';
 import { runDefaultScenario } from './runtime/scenario.ts';
 
 const USAGE = `Usage: suuntoplus-sandbox <package> [options]
 
 Runs a built SuuntoPlus app (.fea, or .dev for device apps) in the watch's JavaScript engine and
-reports its memory:
-onLoad, onExerciseStart, getUserInterface, N x evaluate, onExerciseEnd, getSummaryOutputs.
+reports its memory: onLoad, onExerciseStart, getUserInterface and the scripts of its template,
+N seconds (evaluate, timers, subscriptions), onExerciseEnd, getSummaryOutputs.
 
 Options:
   --ticks <n>            seconds of exercise (evaluate calls), default 60
@@ -19,6 +20,8 @@ Options:
   --input <name=value>   input value (JSON, or else a string); repeatable
   --resource <path=value> resource value, e.g. /Activity/Current/Speed=3.2 (JSON, or else a string); repeatable
   --storage <key=value>  localStorage value over data.jsn (JSON, or else a string); repeatable
+  --breakdown            show what the memory consists of (by kind, by source, largest items)
+  --gc-after-callbacks   run a full GC after every callback, as the watch might (lower peaks)
   --json <file>          also write the full report as JSON ("-" for stdout only)
   -h, --help             show this help
 
@@ -43,6 +46,38 @@ function pairs(list: string[] | undefined, what: string): Record<string, JsValue
 }
 
 const n = (v: number) => Math.round(v).toLocaleString('en-US');
+
+type WithBreakdown = Checkpoint & { breakdown: Breakdown };
+
+/** What memory consists of after load, with the view open and at the last tick. */
+function printBreakdown(checkpoints: Checkpoint[]): void {
+  const lastTick = checkpoints.filter((c) => c.label.startsWith('tick ')).at(-1);
+  const shown = [checkpoints.find((c) => c.label === 'loaded'), checkpoints.find((c) => c.label === 'view'), lastTick].filter(
+    (c): c is WithBreakdown => c?.breakdown !== undefined,
+  );
+  const last = shown.at(-1);
+  if (!last) return;
+  const kinds = new Set(shown.flatMap((c) => Object.keys(c.breakdown.kinds) as BreakdownKind[]));
+  const bytes = (c: WithBreakdown, k: BreakdownKind) => c.breakdown.kinds[k]?.bytes ?? 0;
+  const rows = [...kinds].sort((a, b) => bytes(last, b) - bytes(last, a));
+  console.log('\nWhat the app holds (bytes above the baseline, after GC)');
+  console.log(
+    table([
+      ['kind', ...shown.map((c) => c.label)],
+      ...rows.map((k) => [KIND_LABELS[k], ...shown.map((c) => n(bytes(c, k)))]),
+      ['total', ...shown.map((c) => n(c.breakdown.total))],
+    ]),
+  );
+  const sources = last.breakdown.bySource.map((s) => `${s.source} ${n(s.bytes)}`).join(', ');
+  if (sources) console.log(`Functions by source (${last.label}): ${sources}`);
+  if (!last.breakdown.largest.length) return;
+  console.log(`Largest items (${last.label}):`);
+  const kindWidth = Math.max(...last.breakdown.largest.map((i) => KIND_LABELS[i.kind].length));
+  const sizeWidth = Math.max(...last.breakdown.largest.map((i) => n(i.bytes).length));
+  for (const i of last.breakdown.largest) {
+    console.log(`  ${KIND_LABELS[i.kind].padEnd(kindWidth)}   ${n(i.bytes).padStart(sizeWidth)}   ${i.grown ? '(grew) ' : ''}${i.description}`);
+  }
+}
 const table = (rows: string[][]): string => {
   const widths = rows[0]!.map((_, c) => Math.max(...rows.map((r) => r[c]!.length)));
   return rows.map((r) => '  ' + r.map((cell, c) => (c === 0 ? cell.padEnd(widths[c]!) : cell.padStart(widths[c]!))).join('   ')).join('\n');
@@ -61,6 +96,8 @@ async function main(): Promise<number> {
         resource: { type: 'string', multiple: true },
         storage: { type: 'string', multiple: true },
         json: { type: 'string' },
+        breakdown: { type: 'boolean' },
+        'gc-after-callbacks': { type: 'boolean' },
         help: { type: 'boolean', short: 'h' },
       },
     });
@@ -94,6 +131,8 @@ async function main(): Promise<number> {
       inputs: pairs(o.input, 'input'),
       resources: pairs(o.resource, 'resource'),
       storage: pairs(o.storage, 'storage'),
+      breakdown: o.breakdown ?? false,
+      gcAfterScripts: o['gc-after-callbacks'] ?? false,
     });
   } catch (e) {
     console.error(`cannot load ${file}: ${(e as Error).message}`);
@@ -139,6 +178,7 @@ async function main(): Promise<number> {
         ]),
       ]),
     );
+    if (o.breakdown) printBreakdown(memory.checkpoints);
     const g = result.growthPerTick;
     console.log(`\nGrowth: ${g > 0 ? '+' : ''}${g.toFixed(1)} B per tick (live after GC, ticks ${Math.ceil(ticks / 2)}-${ticks})${g > 0 ? '  <- possible leak' : ''}`);
     if (memoryLimit !== undefined) console.log(`Memory limit ${n(memoryLimit)} B: ${memory.refused ? `${memory.refused} allocations refused` : 'not exceeded'}`);

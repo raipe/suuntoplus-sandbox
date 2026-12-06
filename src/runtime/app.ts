@@ -22,12 +22,13 @@
 // identity across calls; a new subscription gets the current value once, then every change;
 // /Dev/Time is UTC seconds. The memory pool resources (/Ui/Script/MemoryPool/*) have no value: apps
 // cannot read them on the watch.
-import { Engine, JsRef, type EngineVariant, type JsValue } from '../engine/engine.ts';
+import { Engine, JsRef, type EngineVariant, type HeapWalk, type JsValue } from '../engine/engine.ts';
 import { CALLBACKS, readFea, type CallbackName, type FeaPackage, type Manifest } from './fea.ts';
 import { describe, installNatives, type LogEntry, type LogKind, type NativeHost } from './natives.ts';
 import { normalizePath, Resources, type ResourceValue } from './resources.ts';
 import { AppStorage } from './storage.ts';
 import { arrowToFunction, templateScripts, type TemplateScript } from './template.ts';
+import { computeBreakdown, type Breakdown } from './breakdown.ts';
 
 export interface AppOptions {
   variant?: EngineVariant;
@@ -43,6 +44,14 @@ export interface AppOptions {
   startTime?: number;
   /** Width and height of canvases given to build functions, in pixels. Default 466 (display q). */
   canvasSize?: number;
+  /** Add a breakdown by kind (see App.breakdown) to every checkpoint. */
+  breakdown?: boolean;
+  /**
+   * Run a full GC after every callback and other script (timer, subscription, ...), as the watch might.
+   * Default false: garbage waits for Duktape's own GC, which can raise peaks. Whether the watch collects
+   * between callbacks is not known; running both ways gives the range.
+   */
+  gcAfterScripts?: boolean;
 }
 
 /** Memory at a checkpoint. All byte figures are above the baseline. */
@@ -56,6 +65,8 @@ export interface Checkpoint {
   largestRequest: number;
   /** Number of allocations since the previous checkpoint. */
   allocations: number;
+  /** What `live` consists of, if the app was loaded with `breakdown: true`. */
+  breakdown?: Breakdown;
 }
 
 export interface CallbackStats {
@@ -170,6 +181,9 @@ export class App {
   private readonly checkpoints: Checkpoint[] = [];
   private readonly callbackStats: Record<string, CallbackStats> = {};
   private window = { peak: 0, largestRequest: 0, allocations: 0 };
+  private baselineWalk: HeapWalk = { live: 0, items: [] };
+  private breakdownAtCheckpoints = false;
+  private gcAfterScripts = false;
 
   private constructor(engine: Engine, pkg: FeaPackage, storage: AppStorage, io: JsRef, log: LogEntry[], startTime: number) {
     this.engine = engine;
@@ -240,6 +254,9 @@ export class App {
       engine.gc();
       const s = engine.stats();
       app.baseline = s.live;
+      app.baselineWalk = engine.heapWalk();
+      app.breakdownAtCheckpoints = options.breakdown ?? false;
+      app.gcAfterScripts = options.gcAfterScripts ?? false;
       engine.resetPeak();
       app.window = { peak: s.live, largestRequest: 0, allocations: s.allocations };
       if (options.memoryLimit !== undefined) engine.setHeapLimit(app.baseline + options.memoryLimit);
@@ -388,10 +405,21 @@ export class App {
       largestRequest: this.window.largestRequest,
       allocations: s.allocations - this.window.allocations,
     };
+    if (this.breakdownAtCheckpoints) cp.breakdown = computeBreakdown(this.baselineWalk, this.engine.heapWalk());
     this.checkpoints.push(cp);
     this.window = { peak: s.live, largestRequest: 0, allocations: s.allocations };
     this.engine.resetPeak();
     return cp;
+  }
+
+  /**
+   * What the app holds now, after a full GC: bytes above the baseline by kind (strings, objects, function
+   * code, ...), and the largest items with a hint of what they are.
+   */
+  breakdown(top = 10): Breakdown {
+    this.absorbPeak();
+    this.engine.gc();
+    return computeBreakdown(this.baselineWalk, this.engine.heapWalk(), top);
   }
 
   memory(): MemoryReport {
@@ -630,6 +658,7 @@ export class App {
       stats.maxLargestRequest = Math.max(stats.maxLargestRequest, after.largestRequest);
       stats.maxAllocations = Math.max(stats.maxAllocations, after.allocations - before.allocations);
       this.absorbPeak();
+      if (this.gcAfterScripts && this.depth === 0) this.engine.gc();
     }
   }
 

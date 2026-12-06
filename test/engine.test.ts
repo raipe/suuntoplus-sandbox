@@ -182,7 +182,7 @@ for (const variant of ['lowmem', 'default'] as EngineVariant[]) {
 }
 
 describe('memory', () => {
-  it('counts Uint8Array(4000) at 4,068 bytes (lowmem), as measured on a Race S', async () => {
+  it('counts Uint8Array(4000) at 4,068 bytes (lowmem)', async () => {
     const engine = await Engine.create();
     engine.evaluate('var keep = null;'); // the global variable itself costs bytes; create it first
     engine.gc();
