@@ -1,4 +1,4 @@
-import { App, CALLBACKS, type CallbackName, type FeaPackage, type Manifest } from '../src/index.ts';
+import { App, CALLBACKS, type BleEvent, type BleRequest, type CallbackName, type FeaPackage, type Manifest, type Peripheral, type PeripheralHost } from '../src/index.ts';
 
 const encoder = new TextEncoder();
 
@@ -13,3 +13,36 @@ export function pkg(callbacks: CallbackName[], body: string, manifest: Partial<M
 
 /** The text of every trace the app logged. */
 export const traces = (app: App) => app.log.filter((e) => e.kind === 'trace').map((e) => e.text);
+
+export const SVC = '[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]';
+
+// A device app: onLoad connects, onEvent 1 registers characteristic 0, onEvent 2 enables its
+// notifications, onEvent 3 reads it, onEvent 4 writes _d-sized data. The handler traces every event.
+export const DEVICE_APP = `var c,h=function(ch,ev,d){trace(ch+' '+ev+(d?' '+Array.prototype.join.call(d,','):''))};
+return function(_e,_,_d){
+if(2===_e){c=appConn.connect(enabledZappId,h,[6].concat(${SVC}));trace('id '+typeof c)}
+if(16384===_e){
+ if(1===_d)appConn.regUuid(c,0,${SVC},${SVC});
+ if(2===_d)appConn.enaCharNotf(c,0);
+ if(3===_d)appConn.readChar(c,0);
+ if(_d>=4){var w=[];for(var i=4;i<_d;i++)w.push(i);appConn.writeChar(c,0,w)}
+ trace('called')
+}}`;
+
+/** SVC as text: the UUID the 16 little-endian bytes stand for. */
+export const SVC_TEXT = '100f0e0d-0c0b-0a09-0807-060504030201';
+
+/** A peripheral that records requests and emits only what the test tells it to. */
+export class FakePeripheral implements Peripheral {
+  readonly requests: BleRequest[] = [];
+  host?: PeripheralHost;
+  attach(host: PeripheralHost): void {
+    this.host = host;
+  }
+  request(req: BleRequest): void {
+    this.requests.push(req);
+  }
+  emit(e: BleEvent): void {
+    this.host!.emit(e);
+  }
+}
