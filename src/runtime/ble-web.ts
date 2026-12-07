@@ -105,6 +105,8 @@ export class WebBluetoothPeripheral implements Peripheral {
   private server?: GattServerLike;
   private readonly chars = new Map<number, { service: string; characteristic: string; ch?: CharacteristicLike }>();
   private readonly notifying = new Set<number>();
+  /** Characteristic objects that already have our listener. */
+  private readonly listening = new WeakSet<CharacteristicLike>();
   private queue: Promise<void> = Promise.resolve();
   private closed = false;
 
@@ -211,9 +213,12 @@ export class WebBluetoothPeripheral implements Peripheral {
   }
 
   private async startNotifications(charId: number, ch: CharacteristicLike): Promise<void> {
-    ch.addEventListener('characteristicvaluechanged', () => {
-      if (ch.value && this.chars.get(charId)?.ch === ch) this.emit(charId, BLE_EVENT.NOTIFICATION, bytesOf(ch.value));
-    });
+    if (!this.listening.has(ch)) {
+      this.listening.add(ch);
+      ch.addEventListener('characteristicvaluechanged', () => {
+        if (ch.value && this.chars.get(charId)?.ch === ch) this.emit(charId, BLE_EVENT.NOTIFICATION, bytesOf(ch.value));
+      });
+    }
     await ch.startNotifications();
   }
 
