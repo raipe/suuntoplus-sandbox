@@ -29,7 +29,8 @@ import { normalizePath, Resources, type ResourceValue } from './resources.ts';
 import { AppStorage } from './storage.ts';
 import { arrowToFunction, templateScripts, type TemplateScript } from './template.ts';
 import { computeBreakdown, type Breakdown } from './breakdown.ts';
-import { Ble } from './ble.ts';
+import { Ble, type Peripheral } from './ble.ts';
+import { SimulatedPeripheral } from './ble-simulated.ts';
 
 export interface AppOptions {
   variant?: EngineVariant;
@@ -53,6 +54,8 @@ export interface AppOptions {
    * between callbacks is not known; running both ways gives the range.
    */
   gcAfterScripts?: boolean;
+  /** The BLE device behind appConn. Default: a SimulatedPeripheral (see App.ble). */
+  peripheral?: Peripheral;
 }
 
 /** Memory at a checkpoint. All byte figures are above the baseline. */
@@ -157,8 +160,10 @@ export class App {
   readonly callbacks: readonly CallbackName[];
   /** trace and systemEvent output, script errors, approximated and unimplemented native calls. */
   readonly log: LogEntry[];
-  /** The BLE peripheral behind appConn: notify on it, and see what the app wrote. */
-  readonly ble: Ble;
+  /** The BLE device behind appConn. */
+  readonly peripheral: Peripheral;
+  /** appConn: the watch's rules on top of the peripheral. */
+  private readonly appConn: Ble;
   /** Engine bytes before main.js; see MemoryReport.baseline. */
   baseline = 0;
 
@@ -188,7 +193,7 @@ export class App {
   private breakdownAtCheckpoints = false;
   private gcAfterScripts = false;
 
-  private constructor(engine: Engine, pkg: FeaPackage, storage: AppStorage, io: JsRef, log: LogEntry[], startTime: number) {
+  private constructor(engine: Engine, pkg: FeaPackage, storage: AppStorage, io: JsRef, log: LogEntry[], startTime: number, peripheral: Peripheral) {
     this.engine = engine;
     this.package = pkg;
     this.manifest = pkg.manifest;
@@ -201,7 +206,13 @@ export class App {
       this.resourceChanged(path);
       this.flushIfIdle();
     });
-    this.ble = new Ble((fn, args) => this.hostEvent({ kind: 'script', label: 'BLE event', fn, args, release: false }));
+    this.peripheral = peripheral;
+    this.appConn = new Ble(
+      peripheral,
+      (fn, args) => this.hostEvent({ kind: 'script', label: 'BLE event', fn, args, release: false }),
+      () => this.timeMs,
+      (text) => this.addLog('ble', text),
+    );
     const inputs = pkg.manifest.in ?? [];
     this.inputIndex = new Map(inputs.map((d, i) => [d.name, i]));
     this.outputIndex = new Map((pkg.manifest.out ?? []).map((d, i) => [d.name, inputs.length + i]));
@@ -233,7 +244,7 @@ export class App {
         defer: (label, fn, args) => app!.enqueue({ kind: 'script', label, fn, args, release: true }),
         control: (target, command) => app!.control(target, command),
         get ble() {
-          return app!.ble;
+          return app!.appConn;
         },
       };
       installNatives({ engine, storage, files: pkg.files, host, log: (kind, text) => app!.addLog(kind, text) });
@@ -246,7 +257,7 @@ export class App {
       const io = engine.call(makeArray, [size], { asRef: true }) as JsRef;
       makeArray.release();
 
-      app = new App(engine, pkg, storage, io, log, options.startTime ?? DEFAULT_START_TIME);
+      app = new App(engine, pkg, storage, io, log, options.startTime ?? DEFAULT_START_TIME, options.peripheral ?? new SimulatedPeripheral());
       app.canvasSize = options.canvasSize ?? 466;
       app.canvas = engine.evaluate(CANVAS_CONTEXT, { kind: 'expression', name: 'canvas', asRef: true }) as JsRef;
       const start = app.startTime;
@@ -286,6 +297,12 @@ export class App {
   /** Simulated time in ms since load. */
   get time(): number {
     return this.timeMs;
+  }
+
+  /** The simulated peripheral behind appConn: notify on it, and see what the app wrote. */
+  get ble(): SimulatedPeripheral {
+    if (!(this.peripheral instanceof SimulatedPeripheral)) throw new Error('App.ble is the simulated peripheral; this app was loaded with another');
+    return this.peripheral;
   }
 
   /** Whether main.js implements the callback. */
