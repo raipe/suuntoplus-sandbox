@@ -83,6 +83,12 @@ describe('command line', () => {
     assert.match(r.stderr, /use either --ble-device or --ble-replay/);
   });
 
+  it('refuses a --ble-service that is not a UUID', () => {
+    const r = run(file('hrdevice.dev'), '--ble-device', 'any', '--ble-service', 'heart');
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /--ble-service "heart" is not a UUID/);
+  });
+
   it('refuses --record without --ble-device', () => {
     const r = run(file('hrdevice.dev'), '--record', 'x.json');
     assert.equal(r.status, 2);

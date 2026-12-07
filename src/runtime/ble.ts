@@ -103,7 +103,7 @@ class BleError extends Error {
 export type BleEmit = (handler: JsRef, args: JsValue[]) => void;
 
 /** Bluetooth base UUID, for 16- and 32-bit UUIDs. */
-const BASE_TAIL = '-0000-1000-8000-00805f9b34fb';
+export const BASE_TAIL = '-0000-1000-8000-00805f9b34fb';
 
 /** A UUID as text from its little-endian bytes: 2 or 4 bytes (in the Bluetooth base UUID) or 16. */
 export function uuidText(le: ArrayLike<number>): string {
@@ -115,10 +115,8 @@ export function uuidText(le: ArrayLike<number>): string {
 
 /** appConn as the watch has it, on top of a peripheral. */
 export class Ble {
-  private connection: { id: number; handler: JsRef } | undefined;
+  private connection: { id: number; handler: JsRef; registered: Set<number>; enabled: Set<number> } | undefined;
   private nextId = 1;
-  private readonly registered = new Set<number>();
-  private readonly enabled = new Set<number>();
   private readonly peripheral: Peripheral;
   private readonly emitFn: BleEmit;
   private readonly log: (text: string) => void;
@@ -152,34 +150,31 @@ export class Ble {
       throw new BleError(1);
     }
     const id = this.nextId++;
-    this.connection = { id, handler };
+    this.connection = { id, handler, registered: new Set(), enabled: new Set() };
     const params = search.filter((s) => Array.isArray(s) || s instanceof Uint8Array).map((s) => Array.from(s as ArrayLike<number>, Number));
     this.peripheral.request({ op: 'connect', search: params }); // may answer at once, even 112
     return id;
   }
 
   regUuid(id: JsValue, charId: JsValue, service: JsValue, characteristic: JsValue): void {
-    this.find(id);
+    const { registered } = this.find(id);
     const ch = this.charId(charId);
     if (!isUuid(service) || !isUuid(characteristic)) throw new BleError(5);
-    if (this.registered.has(ch)) throw new BleError(6);
-    this.registered.add(ch);
+    if (registered.has(ch)) throw new BleError(6);
+    registered.add(ch);
     this.peripheral.request({ op: 'register', charId: ch, service: uuidText(service), characteristic: uuidText(characteristic) });
   }
 
   enaCharNotf(id: JsValue, charId: JsValue): void {
-    this.find(id);
-    this.peripheral.request({ op: 'enableNotifications', charId: this.mapped(charId) });
+    this.peripheral.request({ op: 'enableNotifications', charId: this.mapped(id, charId) });
   }
 
   readChar(id: JsValue, charId: JsValue): void {
-    this.find(id);
-    this.peripheral.request({ op: 'read', charId: this.mapped(charId) });
+    this.peripheral.request({ op: 'read', charId: this.mapped(id, charId) });
   }
 
   writeChar(id: JsValue, charId: JsValue, data: JsValue): void {
-    this.find(id);
-    const ch = this.mapped(charId);
+    const ch = this.mapped(id, charId);
     const bytes = data instanceof Uint8Array ? Array.from(data) : Array.isArray(data) ? data.map(Number) : undefined;
     if (!bytes || bytes.length > MAX_WRITE) throw new BleError(5);
     this.peripheral.request({ op: 'write', charId: ch, data: bytes });
@@ -192,13 +187,13 @@ export class Ble {
     if (!c || this.closed) return;
     switch (e.eventId) {
       case BLE_EVENT.CONFIG_DONE:
-        this.enabled.add(e.charId);
+        c.enabled.add(e.charId);
         break;
       case BLE_EVENT.UUID_REGISTER_FAILED:
-        this.registered.delete(e.charId);
+        c.registered.delete(e.charId);
         break;
       case BLE_EVENT.NOTIFICATION:
-        if (!this.enabled.has(e.charId)) {
+        if (!c.enabled.has(e.charId)) {
           this.log(`notification on ${e.charId}, which the app has not enabled: dropped`);
           return;
         }
@@ -213,9 +208,10 @@ export class Ble {
     if (e.eventId === BLE_EVENT.DISCONNECTED) this.peripheral.request({ op: 'reconnect' });
   }
 
-  /** Throws unless `id` is the connection's. */
-  private find(id: JsValue): void {
+  /** The connection with `id`; throws if there is none. */
+  private find(id: JsValue): NonNullable<Ble['connection']> {
     if (!this.connection || id !== this.connection.id) throw new BleError(3);
+    return this.connection;
   }
 
   private charId(charId: JsValue): number {
@@ -223,9 +219,10 @@ export class Ble {
     return charId;
   }
 
-  private mapped(charId: JsValue): number {
+  private mapped(id: JsValue, charId: JsValue): number {
+    const { registered } = this.find(id);
     const ch = this.charId(charId);
-    if (!this.registered.has(ch)) throw new BleError(7);
+    if (!registered.has(ch)) throw new BleError(7);
     return ch;
   }
 }
