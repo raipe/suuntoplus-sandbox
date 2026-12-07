@@ -1,4 +1,4 @@
-// Builds the test apps in test/apps/* into .fea packages in test/fixtures/, with the build library of
+// Builds the test apps in test/apps/* into packages in test/fixtures/ (.fea, or .dev for device apps), with the build library of
 // the SuuntoPlus Editor VS Code extension (found in ~/.vscode/extensions, or set SUUNTOPLUS_BUILD to
 // its bin/build-app.js). The packages are committed, so tests need no Editor.
 //
@@ -36,8 +36,9 @@ for (const name of readdirSync(APPS)) {
       process.stderr.write(r.stdout + r.stderr);
       throw new Error(`build of ${name} failed`);
     }
-    copyFileSync(join(work, `${appId}-${DISPLAY}.fea`), join(OUT, `${name}.fea`));
-    console.log(`built test/fixtures/${name}.fea (${appId})`);
+    const ext = existsSync(join(work, `${appId}-${DISPLAY}.dev`)) ? 'dev' : 'fea';
+    copyFileSync(join(work, `${appId}-${DISPLAY}.${ext}`), join(OUT, `${name}.${ext}`));
+    console.log(`built test/fixtures/${name}.${ext} (${appId})`);
   } finally {
     rmSync(work, { recursive: true, force: true });
   }

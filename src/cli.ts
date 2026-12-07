@@ -1,11 +1,16 @@
 #!/usr/bin/env node
 // suuntoplus-sandbox command line: runs a .fea or .dev through the default scenario and reports memory.
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import type { JsValue } from './engine/engine.ts';
 import { App, type Checkpoint } from './runtime/app.ts';
 import { KIND_LABELS, type Breakdown, type BreakdownKind } from './runtime/breakdown.ts';
-import { runDefaultScenario } from './runtime/scenario.ts';
+import { runDefaultScenario, runDefaultScenarioRealtime, type ScenarioResult } from './runtime/scenario.ts';
+import { readFea, type FeaPackage } from './runtime/fea.ts';
+import type { Peripheral } from './runtime/ble.ts';
+import { formatTrace, parseTrace, RecordingPeripheral, ReplayPeripheral } from './runtime/ble-trace.ts';
+import { findUuidCandidates, WebBluetoothPeripheral } from './runtime/ble-web.ts';
+import { ANY_DEVICE, loadNodeBluetooth } from './node-bluetooth.ts';
 
 const USAGE = `Usage: suuntoplus-sandbox <package> [options]
 
@@ -22,6 +27,11 @@ Options:
   --storage <key=value>  localStorage value over data.jsn (JSON, or else a string); repeatable
   --breakdown            show what the memory consists of (by kind, by source, largest items)
   --gc-after-callbacks   run a full GC after every callback, as the watch might (lower peaks)
+  --ble-device <name|id> run against a real BLE device ("any": the first that matches the app's search),
+                         in real time: --ticks are seconds; Ctrl+C ends early (needs: npm install webbluetooth)
+  --ble-service <uuid>   declare a service the app registers (repeatable); UUIDs found in the app are declared too
+  --record <file>        with --ble-device: write the BLE session to a trace file
+  --ble-replay <file>    replay a recorded BLE trace instead of the simulated device
   --json <file>          also write the full report as JSON ("-" for stdout only)
   -h, --help             show this help
 
@@ -98,6 +108,10 @@ async function main(): Promise<number> {
         json: { type: 'string' },
         breakdown: { type: 'boolean' },
         'gc-after-callbacks': { type: 'boolean' },
+        'ble-device': { type: 'string' },
+        'ble-service': { type: 'string', multiple: true },
+        record: { type: 'string' },
+        'ble-replay': { type: 'string' },
         help: { type: 'boolean', short: 'h' },
       },
     });
@@ -122,10 +136,52 @@ async function main(): Promise<number> {
     return 2;
   }
 
+  const device = o['ble-device'];
+  if (device !== undefined && o['ble-replay'] !== undefined) {
+    console.error('use either --ble-device or --ble-replay');
+    return 2;
+  }
+  if (o.record !== undefined && device === undefined) {
+    console.error('--record needs --ble-device');
+    return 2;
+  }
+
   const file = positionals[0]!;
+  let pkg: FeaPackage;
+  try {
+    pkg = await readFea(new Uint8Array(readFileSync(file)));
+  } catch (e) {
+    console.error(`cannot load ${file}: ${(e as Error).message}`);
+    return 2;
+  }
+
+  let peripheral: Peripheral | undefined;
+  let web: WebBluetoothPeripheral | undefined;
+  let recording: RecordingPeripheral | undefined;
+  if (o['ble-replay'] !== undefined) {
+    try {
+      peripheral = new ReplayPeripheral(parseTrace(readFileSync(o['ble-replay'], 'utf8')));
+    } catch (e) {
+      console.error(`cannot read trace ${o['ble-replay']}: ${(e as Error).message}`);
+      return 2;
+    }
+  } else if (device !== undefined) {
+    const services = [...new Set([...(o['ble-service'] ?? []).map((s) => s.toLowerCase()), ...findUuidCandidates(pkg)])];
+    try {
+      web = new WebBluetoothPeripheral(await loadNodeBluetooth(device), { services });
+    } catch (e) {
+      console.error((e as Error).message);
+      return 2;
+    }
+    console.error(`BLE: looking for ${device === ANY_DEVICE ? 'the first matching device' : device}; services declared: ${services.join(', ') || '(none)'}`);
+    peripheral = web;
+    if (o.record !== undefined) peripheral = recording = new RecordingPeripheral(web, { app: pkg.manifest.name });
+  }
+
   let app: App;
   try {
-    app = await App.load(file, {
+    app = await App.load(pkg, {
+      peripheral,
       variant,
       memoryLimit,
       inputs: pairs(o.input, 'input'),
@@ -139,7 +195,23 @@ async function main(): Promise<number> {
     return 2;
   }
 
-  const result = runDefaultScenario(app, { ticks });
+  let result: ScenarioResult;
+  if (web) {
+    const abort = new AbortController();
+    const stop = () => abort.abort();
+    process.once('SIGINT', stop);
+    result = await runDefaultScenarioRealtime(app, { ticks, signal: abort.signal });
+    process.off('SIGINT', stop);
+    const d = web.device;
+    console.error(d ? `BLE: device ${d.name ?? '(no name)'} (${d.id})` : 'BLE: no device found');
+    if (recording && o.record !== undefined) {
+      if (d) recording.device = d;
+      writeFileSync(o.record, formatTrace(recording.trace()));
+      console.error(`BLE: trace written to ${o.record}`);
+    }
+  } else {
+    result = runDefaultScenario(app, { ticks });
+  }
   const memory = app.memory();
   const layout = app.engine.layout();
   const outputs = app.outputs();
@@ -228,4 +300,6 @@ async function main(): Promise<number> {
   return result.errors > 0 || memory.refused > 0 ? 1 : 0;
 }
 
-process.exitCode = await main();
+const code = await main();
+// A real BLE device's native handles can keep Node running; the work is done.
+process.exit(code);
