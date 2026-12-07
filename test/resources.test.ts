@@ -1,19 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { App, CALLBACKS, normalizePath, type AppOptions, type CallbackName, type FeaPackage, type Manifest } from '../src/index.ts';
-
-const encoder = new TextEncoder();
-
-function pkg(callbacks: CallbackName[], body: string, manifest: Partial<Manifest> = {}): FeaPackage {
-  const mask = callbacks.reduce((m, c) => m | CALLBACKS[c], 0);
-  const mainJs = encoder.encode(`// ${mask}\n${body}`);
-  return { manifest: { name: 'test', ...manifest }, mainJs, callbacks, files: new Map([['main.js', mainJs]]) };
-}
+import { App, normalizePath, type AppOptions, type CallbackName, type Manifest } from '../src/index.ts';
+import { pkg, traces } from './helpers.ts';
 
 const load = (callbacks: CallbackName[], body: string, manifest: Partial<Manifest> = {}, options: AppOptions = {}) =>
   App.load(pkg(callbacks, body, manifest), options);
-
-const traces = (app: App) => app.log.filter((e) => e.kind === 'trace').map((e) => e.text);
 
 describe('resources', () => {
   it('normalizes paths', () => {
