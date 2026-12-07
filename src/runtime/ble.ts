@@ -11,7 +11,7 @@
 //
 // Events, beyond passing them on: 101 DISCONNECTED makes Ble ask the peripheral to reconnect (the watch
 // reconnects by itself); 112 CONNECT_FAILED ends the connection, so its id is no longer valid and the app may
-// connect again; 108 undoes the registration; 109 enables notifications on the charId, and a 106 on a charId
+// connect again, and its registrations are forgotten; 108 undoes the registration; 109 enables notifications on the charId, and a 106 on a charId
 // without it is dropped and logged. Notifications longer than 124 bytes (MTU 127 − 3) are delivered and
 // logged: a watch would not get them like that. After close() (the app is unloaded) events are ignored.
 // Assumed: registrations and enabled notifications survive a reconnect on the app's side.
@@ -193,6 +193,8 @@ export class Ble {
         break;
       case BLE_EVENT.CONNECT_FAILED:
         this.connection = undefined;
+        this.registered.clear();
+        this.enabled.clear();
         break;
     }
     const data = e.data ? Uint8Array.from(e.data) : undefined;

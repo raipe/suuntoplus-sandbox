@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { findUuidCandidates, searchFilter, WebBluetoothPeripheral, type BleEvent, type BleRequest } from '../src/index.ts';
+import { findUuidCandidates, searchFilter, serviceUuid, WebBluetoothPeripheral, type BleEvent, type BleRequest } from '../src/index.ts';
 import { FakeBluetooth, settle } from './fake-bluetooth.ts';
 import { pkg, SVC, SVC_TEXT } from './helpers.ts';
 
@@ -171,6 +171,70 @@ describe('Web Bluetooth peripheral', () => {
     await s.runTimers();
     assert.equal(s.bt.requests.length, 1);
     assert.deepEqual(s.events, []);
+  });
+
+  it('disconnects a device found after close', async () => {
+    const s = setup();
+    s.bt.holdRequest = true;
+    s.p.request(CONNECT);
+    await settle();
+    s.p.request({ op: 'close' });
+    s.bt.release();
+    await settle();
+    assert.equal(s.bt.device.gatt.connected, false);
+    assert.deepEqual(s.events, []);
+  });
+
+  it('disconnects a connection that completes after close', async () => {
+    const s = setup();
+    s.bt.holdConnect = true;
+    s.p.request(CONNECT);
+    await settle();
+    s.p.request({ op: 'close' });
+    s.bt.release();
+    await settle();
+    assert.equal(s.bt.device.gatt.connected, false);
+    assert.deepEqual(s.events, []);
+  });
+
+  it('disconnects a reconnect that completes after close', async () => {
+    const s = await notifying();
+    s.bt.dropConnection();
+    s.bt.holdConnect = true;
+    s.p.request({ op: 'reconnect' });
+    await settle();
+    s.p.request({ op: 'close' });
+    s.bt.release();
+    await settle();
+    assert.equal(s.bt.device.gatt.connected, false);
+    assert.deepEqual(s.ids(), [101]);
+  });
+
+  it('logs scan errors other than "no devices found", once each', async () => {
+    const s = setup();
+    s.bt.scanError = new TypeError('Invalid Service name: 180d');
+    s.p.request(CONNECT);
+    await settle();
+    s.timers.shift()!();
+    await settle();
+    assert.deepEqual(s.logs.filter((l) => /Invalid Service name/.test(l)).length, 1);
+  });
+
+  it('does not log "no devices found"', async () => {
+    const s = setup();
+    s.bt.requestFailures = 1;
+    s.p.request(CONNECT);
+    await settle();
+    assert.deepEqual(s.logs, []);
+  });
+
+  it('turns short and long service UUIDs into full ones, and refuses others', () => {
+    assert.equal(serviceUuid('180D'), HR);
+    assert.equal(serviceUuid('0x180d'), HR);
+    assert.equal(serviceUuid('12345678'), '12345678-0000-1000-8000-00805f9b34fb');
+    assert.equal(serviceUuid('E95DD91D-251D-470A-A062-FA1922DFA9A8'), 'e95dd91d-251d-470a-a062-fa1922dfa9a8');
+    assert.equal(serviceUuid('heart'), undefined);
+    assert.equal(serviceUuid('180'), undefined);
   });
 
   it('finds UUID candidates in the package', () => {

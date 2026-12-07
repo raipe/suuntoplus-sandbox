@@ -50,6 +50,7 @@ export { runDefaultScenario, runDefaultScenarioRealtime, type RealtimeScenarioOp
 export {
   findUuidCandidates,
   searchFilter,
+  serviceUuid,
   WebBluetoothPeripheral,
   type BluetoothDeviceLike,
   type BluetoothFilterLike,

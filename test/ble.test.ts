@@ -110,6 +110,17 @@ describe('BLE failures and disconnects', () => {
     app.dispose();
   });
 
+  it('forgets registrations after a failed connect, so the app can connect and register again', async () => {
+    const fake = new FakePeripheral();
+    const app = await App.load(pkg(['onLoad', 'onEvent'], DEVICE_APP, { type: 'device' }), { peripheral: fake });
+    app.call('onLoad');
+    app.call('onEvent', 1);
+    fake.emit({ charId: -1, eventId: 112 });
+    app.call('onLoad');
+    assert.doesNotThrow(() => app.call('onEvent', 1));
+    app.dispose();
+  });
+
   it('fails a registration with 108, after which the characteristic can be registered again', async () => {
     const app = await loaded();
     app.log.length = 0;

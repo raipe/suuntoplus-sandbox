@@ -42,6 +42,7 @@ class FakeGatt implements GattServerLike {
   }
   async connect(): Promise<GattServerLike> {
     this.connects++;
+    if (this.bt.holdConnect) await new Promise<void>((r) => (this.bt.release = r));
     if (this.bt.connectFailures > 0) {
       this.bt.connectFailures--;
       throw new Error('connect failed');
@@ -95,6 +96,12 @@ export class FakeBluetooth implements BluetoothLike {
   failRead = false;
   failWrite = false;
   failNotifications = false;
+  /** requestDevice or gatt.connect wait until release() is called. */
+  holdRequest = false;
+  holdConnect = false;
+  release: () => void = () => {};
+  /** requestDevice fails with this, every time. */
+  scanError: unknown = undefined;
   readonly services: Record<string, string[]>;
   constructor(services: Record<string, string[]>) {
     this.services = services;
@@ -102,6 +109,8 @@ export class FakeBluetooth implements BluetoothLike {
   }
   async requestDevice(o: { filters: BluetoothFilterLike[]; optionalServices: string[] }): Promise<BluetoothDeviceLike> {
     this.requests.push(o);
+    if (this.holdRequest) await new Promise<void>((r) => (this.release = r));
+    if (this.scanError) throw this.scanError;
     if (this.requestFailures > 0) {
       this.requestFailures--;
       throw 'requestDevice error: no devices found';

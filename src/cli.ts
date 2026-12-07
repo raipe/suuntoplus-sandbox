@@ -9,7 +9,7 @@ import { runDefaultScenario, runDefaultScenarioRealtime, type ScenarioResult } f
 import { readFea, type FeaPackage } from './runtime/fea.ts';
 import type { Peripheral } from './runtime/ble.ts';
 import { formatTrace, parseTrace, RecordingPeripheral, ReplayPeripheral } from './runtime/ble-trace.ts';
-import { findUuidCandidates, WebBluetoothPeripheral } from './runtime/ble-web.ts';
+import { findUuidCandidates, serviceUuid, WebBluetoothPeripheral } from './runtime/ble-web.ts';
 import { ANY_DEVICE, loadNodeBluetooth } from './node-bluetooth.ts';
 
 const USAGE = `Usage: suuntoplus-sandbox <package> [options]
@@ -93,6 +93,9 @@ const table = (rows: string[][]): string => {
   return rows.map((r) => '  ' + r.map((cell, c) => (c === 0 ? cell.padEnd(widths[c]!) : cell.padStart(widths[c]!))).join('   ')).join('\n');
 };
 
+/** Set when a real BLE device was used: its native handles can keep Node running. */
+let realDevice = false;
+
 async function main(): Promise<number> {
   let args;
   try {
@@ -166,9 +169,19 @@ async function main(): Promise<number> {
       return 2;
     }
   } else if (device !== undefined) {
-    const services = [...new Set([...(o['ble-service'] ?? []).map((s) => s.toLowerCase()), ...findUuidCandidates(pkg)])];
+    const declared: string[] = [];
+    for (const s of o['ble-service'] ?? []) {
+      const uuid = serviceUuid(s);
+      if (!uuid) {
+        console.error(`--ble-service "${s}" is not a UUID (give 4 or 8 hex digits, or a full UUID)`);
+        return 2;
+      }
+      declared.push(uuid);
+    }
+    const services = [...new Set([...declared, ...findUuidCandidates(pkg)])];
     try {
       web = new WebBluetoothPeripheral(await loadNodeBluetooth(device), { services });
+      realDevice = true;
     } catch (e) {
       console.error((e as Error).message);
       return 2;
@@ -300,6 +313,6 @@ async function main(): Promise<number> {
   return result.errors > 0 || memory.refused > 0 ? 1 : 0;
 }
 
-const code = await main();
-// A real BLE device's native handles can keep Node running; the work is done.
-process.exit(code);
+process.exitCode = await main();
+// A real BLE device's native handles can keep Node running: exit once stdout and stderr are written.
+if (realDevice) process.stdout.write('', () => process.stderr.write('', () => process.exit()));

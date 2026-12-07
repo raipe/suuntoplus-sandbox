@@ -67,6 +67,14 @@ export function searchFilter(search: number[][]): BluetoothFilterLike {
   return f;
 }
 
+/** A service UUID as typed by a user: 4 or 8 hex digits (with or without 0x), or a full UUID; else undefined. */
+export function serviceUuid(text: string): string | undefined {
+  const t = text.trim().toLowerCase().replace(/^0x/, '');
+  if (/^[0-9a-f]{4}$|^[0-9a-f]{8}$/.test(t)) return t.padStart(8, '0') + '-0000-1000-8000-00805f9b34fb';
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(t)) return t;
+  return undefined;
+}
+
 const NUMBER = String.raw`(?:0[xX][0-9a-fA-F]+|\d+)`;
 const UUID_LITERAL = new RegExp(String.raw`\[\s*${NUMBER}(?:\s*,\s*${NUMBER}){15}\s*\]`, 'g');
 
@@ -183,22 +191,27 @@ export class WebBluetoothPeripheral implements Peripheral {
     const filter = searchFilter(search);
     for (const s of filter.services ?? []) this.services.add(s);
     const optionalServices = [...this.services].filter((s) => !filter.services?.includes(s));
+    let lastError = '';
     while (!this.dev) {
       try {
         this.dev = await this.bluetooth.requestDevice({ filters: [filter], optionalServices });
         this.dev.addEventListener('gattserverdisconnected', () => this.onDisconnected());
-      } catch {
+      } catch (e) {
+        const text = String(e);
+        if (!/no devices found/.test(text) && text !== lastError) this.host?.log(`searching: ${text}`);
+        lastError = text;
         await this.wait();
         if (this.closed) return;
       }
     }
+    if (this.closed) return;
     try {
       this.server = await this.dev.gatt!.connect();
     } catch {
       this.emit(CONNECTION_CHAR_ID, BLE_EVENT.CONNECT_FAILED);
       return;
     }
-    if (this.closed) return;
+    if (this.closed) return this.dropLink();
     this.emit(CONNECTION_CHAR_ID, BLE_EVENT.CONNECT_DONE);
     this.emit(CONNECTION_CHAR_ID, BLE_EVENT.CONNECTED);
   }
@@ -244,12 +257,13 @@ export class WebBluetoothPeripheral implements Peripheral {
     while (!this.closed && this.dev) {
       try {
         const server = await this.dev.gatt!.connect();
+        if (this.closed) return this.dropLink();
         this.server = server;
         for (const [charId, entry] of this.chars) {
           entry.ch = await this.lookUp(entry.service, entry.characteristic);
           if (this.notifying.has(charId)) await this.startNotifications(charId, entry.ch);
         }
-        if (this.closed) return;
+        if (this.closed) return this.dropLink();
         this.emit(CONNECTION_CHAR_ID, BLE_EVENT.CONNECTED);
         return;
       } catch {
@@ -262,6 +276,11 @@ export class WebBluetoothPeripheral implements Peripheral {
   private close(): void {
     if (this.closed) return;
     this.closed = true;
+    if (this.dev?.gatt?.connected) this.dev.gatt.disconnect();
+  }
+
+  /** Closed while connecting: take the link down again. */
+  private dropLink(): void {
     if (this.dev?.gatt?.connected) this.dev.gatt.disconnect();
   }
 
