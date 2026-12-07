@@ -2,19 +2,11 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { App, AppStorage, CALLBACKS, JsError, callbacksFromMask, readFea, readZip, type CallbackName, type FeaPackage, type Manifest } from '../src/index.ts';
+import { App, AppStorage, JsError, callbacksFromMask, readFea, readZip } from '../src/index.ts';
+import { pkg } from './helpers.ts';
 
 const fixture = (name: string) => fileURLToPath(new URL(`./fixtures/${name}.fea`, import.meta.url));
 const encoder = new TextEncoder();
-
-/** A package from a minified-style dispatcher body, for targeted tests. */
-function pkg(callbacks: CallbackName[], body: string, manifest: Partial<Manifest> = {}, files: Record<string, string> = {}): FeaPackage {
-  const mask = callbacks.reduce((m, c) => m | CALLBACKS[c], 0);
-  const mainJs = encoder.encode(`// ${mask}\n${body}`);
-  const all = new Map(Object.entries(files).map(([k, v]) => [k, encoder.encode(v)]));
-  all.set('main.js', mainJs);
-  return { manifest: { name: 'test', ...manifest }, mainJs, callbacks, files: all };
-}
 
 /** A zip with the given entries, deflated or stored. */
 async function makeZip(entries: Record<string, string>, deflate: boolean): Promise<Uint8Array> {

@@ -1,17 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { App, CALLBACKS, Engine, computeBreakdown, type CallbackName, type FeaPackage, type HeapWalk } from '../src/index.ts';
+import { App, Engine, computeBreakdown, type HeapWalk } from '../src/index.ts';
+import { pkg } from './helpers.ts';
 
-const encoder = new TextEncoder();
 const sum = (w: HeapWalk) => w.items.reduce((s, i) => s + i.bytes, 0);
-
-function pkg(callbacks: CallbackName[], body: string, files: Record<string, string> = {}): FeaPackage {
-  const mask = callbacks.reduce((m, c) => m | CALLBACKS[c], 0);
-  const mainJs = encoder.encode(`// ${mask}\n${body}`);
-  const all = new Map(Object.entries(files).map(([k, v]) => [k, encoder.encode(v)]));
-  all.set('main.js', mainJs);
-  return { manifest: { name: 'test' }, mainJs, callbacks, files: all };
-}
 
 describe('heap walk', () => {
   for (const variant of ['lowmem', 'default'] as const) {
@@ -71,7 +63,7 @@ describe('heap walk', () => {
 describe('breakdown', () => {
   it('splits the bytes above the baseline by kind and by source', async () => {
     const app = await App.load(
-      pkg(['onLoad'], 'var keep=[];return function(){for(var i=0;i<20;i++)keep.push({n:i});keep.push(new Uint8Array(1000))}', {
+      pkg(['onLoad'], 'var keep=[];return function(){for(var i=0;i<20;i++)keep.push({n:i});keep.push(new Uint8Array(1000))}', {}, {
         't.xml': '<uiView><onLoad>var viewText = "x"; for (var i = 0; i &lt; 9; i++) viewText += viewText; var draw = function () { return viewText.length; };</onLoad></uiView>',
       }),
       { breakdown: true },

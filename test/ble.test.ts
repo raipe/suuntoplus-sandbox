@@ -1,15 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { App, CALLBACKS, type CallbackName, type FeaPackage } from '../src/index.ts';
-
-const encoder = new TextEncoder();
-
-function pkg(body: string): FeaPackage {
-  const callbacks: CallbackName[] = ['onLoad', 'onEvent'];
-  const mask = callbacks.reduce((m, c) => m | CALLBACKS[c], 0);
-  const mainJs = encoder.encode(`// ${mask}\n${body}`);
-  return { manifest: { name: 'test', type: 'device' }, mainJs, callbacks, files: new Map([['main.js', mainJs]]) };
-}
+import { App } from '../src/index.ts';
+import { pkg, traces } from './helpers.ts';
 
 const SVC = '[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]';
 
@@ -26,11 +18,9 @@ if(16384===_e){
  trace('called')
 }}`;
 
-const traces = (app: App) => app.log.filter((e) => e.kind === 'trace').map((e) => e.text);
-
 /** The device app, connected. */
 async function loaded(): Promise<App> {
-  const app = await App.load(pkg(DEVICE_APP));
+  const app = await App.load(pkg(['onLoad', 'onEvent'], DEVICE_APP, { type: 'device' }));
   app.call('onLoad');
   return app;
 }
