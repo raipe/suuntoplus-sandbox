@@ -458,6 +458,7 @@ export class App {
   }
 
   dispose(): void {
+    this.appConn.close();
     this.engine.dispose();
   }
 

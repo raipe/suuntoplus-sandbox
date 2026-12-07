@@ -1,23 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { App } from '../src/index.ts';
-import { DEVICE_APP, pkg, traces } from './helpers.ts';
-
-/** The device app, connected. */
-async function loaded(): Promise<App> {
-  const app = await App.load(pkg(['onLoad', 'onEvent'], DEVICE_APP, { type: 'device' }));
-  app.call('onLoad');
-  return app;
-}
-
-/** The device app, connected, with characteristic 0 registered and notifying; the log is cleared. */
-async function connected(): Promise<App> {
-  const app = await loaded();
-  app.call('onEvent', 1);
-  app.call('onEvent', 2);
-  app.log.length = 0;
-  return app;
-}
+import { bleLog, deviceAppLoaded as loaded, deviceAppReady as connected, FakePeripheral, loadDeviceApp, traces } from './helpers.ts';
 
 describe('BLE (appConn)', () => {
   it('connects at once: CONNECT_DONE and CONNECTED arrive after the calling callback', async () => {
@@ -79,5 +62,99 @@ describe('BLE (appConn)', () => {
     app.call('onEvent', 1);
     assert.throws(() => app.call('onEvent', 1), /Duktape BLE API err 6/);
     app.dispose();
+  });
+});
+
+describe('BLE failures and disconnects', () => {
+  it('delivers a disconnect and the reconnect', async () => {
+    const app = await connected();
+    app.ble.disconnect();
+    assert.deepEqual(traces(app), ['-1 101', '-1 100']);
+    app.dispose();
+  });
+
+  it('waits for the device to come back', async () => {
+    const app = await connected();
+    app.ble.disconnect({ stayAway: true });
+    assert.deepEqual(traces(app), ['-1 101']);
+    app.ble.comeBack();
+    assert.deepEqual(traces(app), ['-1 101', '-1 100']);
+    assert.equal(app.ble.notify(0, [1]), true);
+    assert.equal(traces(app).at(-1), '0 106 1');
+    app.dispose();
+  });
+
+  it('fails a connect: 112, then the id is gone', async () => {
+    const app = await loadDeviceApp();
+    app.ble.failNext('connect');
+    app.call('onLoad');
+    assert.deepEqual(traces(app), ['id number', '-1 112']);
+    assert.throws(() => app.call('onEvent', 1), /Duktape BLE API err 3/);
+    app.dispose();
+  });
+
+  it('fails a registration with 108, after which the characteristic can be registered again', async () => {
+    const app = await loaded();
+    app.log.length = 0;
+    app.ble.failNext('register');
+    app.call('onEvent', 1);
+    assert.deepEqual(traces(app), ['called', '0 108']);
+    assert.doesNotThrow(() => app.call('onEvent', 1));
+    app.dispose();
+  });
+
+  it('fails enabling notifications with 110', async () => {
+    const app = await loaded();
+    app.call('onEvent', 1);
+    app.log.length = 0;
+    app.ble.failNext('enableNotifications');
+    app.call('onEvent', 2);
+    assert.deepEqual(traces(app), ['called', '0 110']);
+    assert.equal(app.ble.notify(0, [1]), false);
+    app.dispose();
+  });
+
+  it('fails a read with 103 and a write with 105', async () => {
+    const app = await connected();
+    app.ble.notify(0, [7]);
+    app.log.length = 0;
+    app.ble.failNext('read');
+    app.call('onEvent', 3);
+    app.ble.failNext('write');
+    app.call('onEvent', 6);
+    assert.deepEqual(traces(app), ['called', '0 103', 'called', '0 105']);
+    assert.deepEqual(app.ble.writes, []);
+    app.dispose();
+  });
+
+  it('drops and logs a notification that is not enabled', async () => {
+    const fake = new FakePeripheral();
+    const app = await loadDeviceApp(fake);
+    app.call('onLoad');
+    fake.connect();
+    app.call('onEvent', 1);
+    app.log.length = 0;
+    fake.emit({ charId: 0, eventId: 106, data: [1] });
+    assert.deepEqual(traces(app), []);
+    assert.ok(bleLog(app).some((t) => /has not enabled/.test(t)));
+    app.dispose();
+  });
+
+  it('logs notifications longer than 124 bytes, and delivers them', async () => {
+    const app = await connected();
+    app.ble.notify(0, new Array(125).fill(1));
+    assert.equal(traces(app).length, 1);
+    assert.ok(bleLog(app).some((t) => /125 bytes/.test(t)));
+    app.dispose();
+  });
+
+  it('closes the peripheral on dispose and ignores events after it', async () => {
+    const fake = new FakePeripheral();
+    const app = await loadDeviceApp(fake);
+    app.call('onLoad');
+    fake.emit({ charId: -1, eventId: 111 });
+    app.dispose();
+    assert.deepEqual(fake.requests.at(-1), { op: 'close' });
+    assert.doesNotThrow(() => fake.emit({ charId: -1, eventId: 100 }));
   });
 });

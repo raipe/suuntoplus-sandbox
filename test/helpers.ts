@@ -11,8 +11,11 @@ export function pkg(callbacks: CallbackName[], body: string, manifest: Partial<M
   return { manifest: { name: 'test', ...manifest }, mainJs, callbacks, files: all };
 }
 
+const logOf = (app: App, kind: string) => app.log.filter((e) => e.kind === kind).map((e) => e.text);
 /** The text of every trace the app logged. */
-export const traces = (app: App) => app.log.filter((e) => e.kind === 'trace').map((e) => e.text);
+export const traces = (app: App) => logOf(app, 'trace');
+/** The text of every BLE line the app logged. */
+export const bleLog = (app: App) => logOf(app, 'ble');
 
 export const SVC = '[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]';
 /** DEVICE_APP's search params. */
