@@ -13,7 +13,7 @@
 // retried until it works, then characteristics are looked up again and notifications that were on are
 // restarted, and the app gets 100 only. Requests are carried out one at a time, in order.
 import type { FeaPackage } from './fea.ts';
-import { ANSWER, BLE_EVENT, CONNECTION_CHAR_ID, uuidText, type AnsweredOp, type BleEvent, type BleRequest, type Peripheral, type PeripheralHost } from './ble.ts';
+import { ANSWER, BASE_TAIL, BLE_EVENT, CONNECTION_CHAR_ID, uuidText, type AnsweredOp, type BleEvent, type BleRequest, type Peripheral, type PeripheralHost } from './ble.ts';
 
 // Minimal structural types: the DOM lib has no Web Bluetooth types.
 export interface BluetoothFilterLike {
@@ -65,6 +65,14 @@ export function searchFilter(search: number[][]): BluetoothFilterLike {
     }
   }
   return f;
+}
+
+/** A service UUID as typed by a user: 4 or 8 hex digits (with or without 0x), or a full UUID; else undefined. */
+export function serviceUuid(text: string): string | undefined {
+  const t = text.trim().toLowerCase().replace(/^0x/, '');
+  if (/^[0-9a-f]{4}$|^[0-9a-f]{8}$/.test(t)) return t.padStart(8, '0') + BASE_TAIL;
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(t)) return t;
+  return undefined;
 }
 
 const NUMBER = String.raw`(?:0[xX][0-9a-fA-F]+|\d+)`;
@@ -132,7 +140,12 @@ export class WebBluetoothPeripheral implements Peripheral {
       this.close();
       return;
     }
-    this.queue = this.queue.then(() => (this.closed ? undefined : this.run(req))).catch((e) => this.host?.log(`BLE: ${String(e)}`));
+    this.queue = this.queue
+      .then(() => (this.closed ? undefined : this.run(req)))
+      .catch((e) => this.host?.log(`BLE: ${String(e)}`))
+      .finally(() => {
+        if (this.closed) this.disconnectGatt();
+      });
   }
 
   private async run(req: BleRequest): Promise<void> {
@@ -171,22 +184,27 @@ export class WebBluetoothPeripheral implements Peripheral {
     const filter = searchFilter(search);
     for (const s of filter.services ?? []) this.services.add(s);
     const optionalServices = [...this.services].filter((s) => !filter.services?.includes(s));
-    while (!this.dev) {
+    this.chars.clear();
+    this.notifying.clear();
+    let lastError = '';
+    while (!this.dev && !this.closed) {
       try {
         this.dev = await this.bluetooth.requestDevice({ filters: [filter], optionalServices });
         this.dev.addEventListener('gattserverdisconnected', () => this.onDisconnected());
-      } catch {
+      } catch (e) {
+        const text = String(e);
+        if (!/no devices found/.test(text) && text !== lastError) this.host?.log(`searching: ${text}`);
+        lastError = text;
         await this.wait();
-        if (this.closed) return;
       }
     }
+    if (!this.dev || this.closed) return;
     try {
       this.server = await this.dev.gatt!.connect();
     } catch {
       this.emit(CONNECTION_CHAR_ID, BLE_EVENT.CONNECT_FAILED);
       return;
     }
-    if (this.closed) return;
     this.emit(CONNECTION_CHAR_ID, BLE_EVENT.CONNECT_DONE);
     this.emit(CONNECTION_CHAR_ID, BLE_EVENT.CONNECTED);
   }
@@ -231,13 +249,11 @@ export class WebBluetoothPeripheral implements Peripheral {
   private async reconnect(): Promise<void> {
     while (!this.closed && this.dev) {
       try {
-        const server = await this.dev.gatt!.connect();
-        this.server = server;
+        this.server = await this.dev.gatt!.connect();
         for (const [charId, entry] of this.chars) {
           entry.ch = await this.lookUp(entry.service, entry.characteristic);
           if (this.notifying.has(charId)) await this.startNotifications(charId, entry.ch);
         }
-        if (this.closed) return;
         this.emit(CONNECTION_CHAR_ID, BLE_EVENT.CONNECTED);
         return;
       } catch {
@@ -250,6 +266,10 @@ export class WebBluetoothPeripheral implements Peripheral {
   private close(): void {
     if (this.closed) return;
     this.closed = true;
+    this.disconnectGatt();
+  }
+
+  private disconnectGatt(): void {
     if (this.dev?.gatt?.connected) this.dev.gatt.disconnect();
   }
 
