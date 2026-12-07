@@ -106,7 +106,7 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
    Ideas: ask Suunto about a way to read the script heap; the firmware's `JSalloc` log lines when an app
    runs out of memory, compared with the sandbox's largest request.
 
-Later: BLE (`appConn`), accelerometer, a resource catalogue with default values, real `formatValue` formats.
+Later: BLE disconnects and failures (`appConn` has one peripheral that always answers), accelerometer, a resource catalogue with default values, real `formatValue` formats.
 
 ## Decisions
 
@@ -192,7 +192,7 @@ Findings to follow up:
   if its engine matches.
 - **Engine blocks in "largest block".** evaluate's ~1 KB largest block is likely the value stack growing, not app
   data. The breakdown shows stacks separately (`stacks`), but the per-callback "largest block" still mixes them.
-- Device apps (`.dev`) load, but need `appConn` (BLE) to do anything.
+- Device apps (`.dev`) run against one simulated BLE peripheral (`App.ble`).
 
 ## Open questions
 

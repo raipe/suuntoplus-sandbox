@@ -29,6 +29,7 @@ import { normalizePath, Resources, type ResourceValue } from './resources.ts';
 import { AppStorage } from './storage.ts';
 import { arrowToFunction, templateScripts, type TemplateScript } from './template.ts';
 import { computeBreakdown, type Breakdown } from './breakdown.ts';
+import { Ble } from './ble.ts';
 
 export interface AppOptions {
   variant?: EngineVariant;
@@ -156,6 +157,8 @@ export class App {
   readonly callbacks: readonly CallbackName[];
   /** trace and systemEvent output, script errors, approximated and unimplemented native calls. */
   readonly log: LogEntry[];
+  /** The BLE peripheral behind appConn: notify on it, and see what the app wrote. */
+  readonly ble: Ble;
   /** Engine bytes before main.js; see MemoryReport.baseline. */
   baseline = 0;
 
@@ -196,8 +199,9 @@ export class App {
     this.startTime = startTime;
     this.resources = new Resources((path) => {
       this.resourceChanged(path);
-      if (this.depth === 0 && this.dispatcher) this.flush(); // set by the host: deliver now
+      this.flushIfIdle();
     });
+    this.ble = new Ble((fn, args) => this.hostEvent({ kind: 'script', label: 'BLE event', fn, args, release: false }));
     const inputs = pkg.manifest.in ?? [];
     this.inputIndex = new Map(inputs.map((d, i) => [d.name, i]));
     this.outputIndex = new Map((pkg.manifest.out ?? []).map((d, i) => [d.name, inputs.length + i]));
@@ -228,6 +232,9 @@ export class App {
         clearTimer: (id) => app!.clearTimer(id),
         defer: (label, fn, args) => app!.enqueue({ kind: 'script', label, fn, args, release: true }),
         control: (target, command) => app!.control(target, command),
+        get ble() {
+          return app!.ble;
+        },
       };
       installNatives({ engine, storage, files: pkg.files, host, log: (kind, text) => app!.addLog(kind, text) });
 
@@ -554,6 +561,17 @@ export class App {
 
   private enqueue(task: Task): void {
     this.queue.push(task);
+  }
+
+  /** Queues work; if the host caused it (no script running), runs it now. */
+  private hostEvent(task: Task): void {
+    this.enqueue(task);
+    this.flushIfIdle();
+  }
+
+  /** Runs queued work now if the host caused it (no script running) and a dispatcher is set. */
+  private flushIfIdle(): void {
+    if (this.depth === 0 && this.dispatcher) this.flush();
   }
 
   /** A resource may have changed: update inputs fed from it and notify subscribers. */

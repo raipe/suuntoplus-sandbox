@@ -5,8 +5,8 @@ compiled to WebAssembly, and measures their memory. Usable from TypeScript (test
 
 **Unofficial.** Not affiliated with or endorsed by Suunto. SuuntoPlus is a trademark of Suunto.
 
-Status: Apps run their callbacks, resources, timers and the scripts of their templates; nothing is rendered, and
-BLE is not simulated. The figures are close to the watch's but not calibrated against it: see
+Status: Apps run their callbacks, resources, timers, the scripts of their templates and BLE (`appConn`, with one
+simulated peripheral); nothing is rendered. The figures are close to the watch's but not calibrated against it: see
 [How close to the watch](#how-close-to-the-watch). Plans are in [PLAN.md](PLAN.md).
 
 ## Install
@@ -92,10 +92,15 @@ app.dispose();
   With `breakdown: true` every checkpoint has one. `gcAfterScripts: true` runs a full GC after every script.
 - `checkpoint(label)` and `memory()` give the figures the command prints. `app.log` has trace/systemEvent
   output, script errors and calls to functions that are approximated or not simulated.
+- `ble` is the peripheral behind `appConn`: `ble.notify(charId, bytes)` sends a notification (106) if the
+  app has enabled them (`ble.notifying(charId)`), and `ble.writes` lists what the app wrote.
 - `runDefaultScenario(app, { ticks })` is the command's scenario.
 
 Simulated: `$` (`get`, `put`, `subscribe`, `unsubscribe`), `setTimeout`/`setInterval` and their clear functions
-on the simulated clock, `localStorage`, `evalFile`, `control(target, 'REFRESH')`, `trace`, `systemEvent`.
+on the simulated clock, `localStorage`, `evalFile`, `control(target, 'REFRESH')`, `trace`, `systemEvent`, and
+`appConn` with one peripheral that is always in range: `connect` (111, then 100), `regUuid` (107), `enaCharNotf`
+(109), `readChar` (102 with the last value notified, else 103), `writeChar` (104, at most 20 bytes), each answered
+after the calling script. Disconnects and failed connections are not simulated.
 Approximated: `translate` returns its text, `formatValue` the plain value. The other functions of the
 SuuntoPlus reference (`setText`, `setStyle`, `next`, ...) are stubs that log the call.
 
@@ -143,7 +148,8 @@ on the watch, so the sandbox is built from what can be observed:
   apps; estimates from watch logs and forum tests are around 28-37 KB), whether the firmware runs a GC
   between callbacks (`--gc-after-callbacks` gives the lower bound), and how the watch's allocator fragments:
   it needs contiguous free space, so a large block can fail while enough memory is free in total.
-- **Not simulated**: rendering (template scripts run, elements are not drawn), BLE (`appConn`), the
+- **Not simulated**: rendering (template scripts run, elements are not drawn), BLE beyond one peripheral that
+  answers every request (no disconnects, failures or search), the
   accelerometer, and the exact output of `formatValue` and `translate`.
 
 Treat the figures as a close estimate for comparing versions of an app and finding what takes memory, and
