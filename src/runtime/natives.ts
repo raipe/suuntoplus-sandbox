@@ -1,7 +1,7 @@
 // Functions the watch provides to app scripts.
 //
 // Implemented: $ (get, put, subscribe, unsubscribe), control(target, 'REFRESH'), localStorage (getItem, setItem, getObject,
-// setObject), evalFile, setTimeout/clearTimeout (plus setInterval/clearInterval, which apps use though
+// setObject), appConn and enabledZappId (BLE, see ble.ts), evalFile, setTimeout/clearTimeout (plus setInterval/clearInterval, which apps use though
 // the reference does not list them), trace, systemEvent.
 // Approximated: translate (returns its argument), formatValue (returns the value as text).
 // Everything else in the SuuntoPlus reference is a stub that records the call and returns undefined, so
@@ -10,6 +10,7 @@
 // global is deleted: the engine still holds the constructor and prototype, so they stay in the baseline.
 import { Engine, JsRef, type JsValue } from '../engine/engine.ts';
 import type { AppStorage } from './storage.ts';
+import type { Ble } from './ble.ts';
 
 export type LogKind = 'trace' | 'systemEvent' | 'unimplemented' | 'approximated' | 'resource' | 'error';
 
@@ -36,6 +37,8 @@ export interface NativeHost {
   defer(label: string, fn: JsRef, args: JsValue[]): void;
   /** control(target, command): returns false if the command is not simulated. */
   control(target: string, command: string): boolean;
+  /** The simulated BLE peripheral behind appConn. */
+  ble: Ble;
 }
 
 export interface NativeContext {
@@ -151,6 +154,28 @@ export function installNatives(ctx: NativeContext): void {
     if (value instanceof JsRef) engine.releaseLater(value);
     return value;
   });
+
+  // appConn: BLE, answered by the simulated peripheral (ble.ts).
+  const conn = newObject(engine);
+  // connect keeps only its handler; the other calls keep no argument.
+  engine.defineFunction(conn, 'connect', (zapp, handler, ...rest) => {
+    dropRefs([zapp, ...rest]);
+    return host.ble.connect(handler);
+  });
+  const keepNone = (f: (...args: JsValue[]) => void) => (...args: JsValue[]) => {
+    try {
+      f(...args);
+    } finally {
+      dropRefs(args);
+    }
+  };
+  engine.defineFunction(conn, 'regUuid', keepNone((id, charId, service, characteristic) => host.ble.regUuid(id, charId, service, characteristic)));
+  engine.defineFunction(conn, 'enaCharNotf', keepNone((id, charId) => host.ble.enaCharNotf(id, charId)));
+  engine.defineFunction(conn, 'readChar', keepNone((id, charId) => host.ble.readChar(id, charId)));
+  engine.defineFunction(conn, 'writeChar', keepNone((id, charId, data) => host.ble.writeChar(id, charId, data)));
+  engine.set(g, 'appConn', conn);
+  conn.release();
+  engine.set(g, 'enabledZappId', 0);
 
   engine.defineFunction(g, 'trace', (...args) => {
     log('trace', args.map((a) => (typeof a === 'string' ? a : describe(a))).join(' '));

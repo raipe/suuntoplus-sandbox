@@ -13,6 +13,9 @@ First release.
   functions of simulated time) for inputs, `$.get`, `$.put` and `$.subscribe`, events, timers on a simulated
   clock, and the scripts of the templates (view onLoad/onActivate/onDeactivate, canvas builds,
   `outputFormat` scripts, button handlers) without rendering.
+- **BLE**: `appConn` and `enabledZappId`, with one simulated peripheral that is always in range and answers
+  every request after the calling script. `App.ble.notify(charId, bytes)` sends notifications, `App.ble.writes`
+  lists the app's writes. Handlers are counted under "BLE event".
 - **Memory**: checkpoints, figures per callback and script, growth per tick, and a breakdown of what an app
   holds (by kind, by the source its functions came from, the largest items) from a walk of the heap.
 - **Command**: `suuntoplus-sandbox app.fea` runs a default scenario and prints the report; `--breakdown`,
