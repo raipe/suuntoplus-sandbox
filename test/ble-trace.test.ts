@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { App, parseTrace, RecordingPeripheral, SimulatedPeripheral } from '../src/index.ts';
+import { App, formatTrace, parseTrace, RecordingPeripheral, SimulatedPeripheral } from '../src/index.ts';
 import { DEVICE_APP, pkg, SVC_TEXT } from './helpers.ts';
 
 async function recorded(): Promise<{ app: App; rec: RecordingPeripheral; at: (ms: number) => void }> {
@@ -26,6 +26,24 @@ describe('BLE trace recording', () => {
     assert.equal(rec.trace().app, 'test');
     assert.equal(rec.trace().format, 'suuntoplus-ble-trace');
     assert.equal(rec.trace().version, 1);
+    app.dispose();
+  });
+
+  it('records the connect at 0 with a running clock', async () => {
+    let now = 100;
+    const rec = new RecordingPeripheral(new SimulatedPeripheral(), { clock: () => now++ });
+    const app = await App.load(pkg(['onLoad', 'onEvent'], DEVICE_APP, { type: 'device' }), { peripheral: rec });
+    app.call('onLoad');
+    assert.equal(rec.trace().entries[0]!.t, 0);
+    app.dispose();
+  });
+
+  it('formats a trace with one entry per line, and parses it back', async () => {
+    const { app, rec } = await recorded();
+    app.call('onLoad');
+    const text = formatTrace(rec.trace());
+    assert.equal(text.split('\n').filter((l) => l.includes('"t":')).length, rec.trace().entries.length);
+    assert.deepEqual(parseTrace(text), rec.trace());
     app.dispose();
   });
 

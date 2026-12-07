@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- **Real BLE devices**: `--ble-device <name|id|any>` runs a device app against a real device through Web
+  Bluetooth (the optional webbluetooth package in Node), in real time. `--record <file>` saves the session
+  as a trace, and `--ble-replay <file>` plays it back on the simulated clock, for repeatable runs on real
+  data. `--ble-service` declares services the app registers.
+- **BLE**: disconnects with the watch's reconnect, and failures (112, 108, 110, 103, 105), in `appConn` and the
+  simulated peripheral (`disconnect`, `comeBack`, `failNext`). `appConn` sits on a `Peripheral` interface:
+  `SimulatedPeripheral`, `WebBluetoothPeripheral`, `RecordingPeripheral`, `ReplayPeripheral`.
+- **Real time**: `runRealtime`, `runDefaultScenarioRealtime`, `App.advance` and `App.nextTimerDue`.
+  `tick()` now advances to the next whole second (the same as before unless `advance` was used).
+- The fixture build keeps `.dev` for device apps.
+
 ## 0.1.0 (2026-12-06)
 
 First release.

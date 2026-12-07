@@ -34,6 +34,14 @@ export function parseTrace(json: string): BleTrace {
   return t as BleTrace;
 }
 
+/** A trace as file text: indented, with each entry on one line. */
+export function formatTrace(trace: BleTrace): string {
+  const { entries, ...head } = trace;
+  const top = JSON.stringify(head, null, 2).slice(0, -2); // without the closing "\n}"
+  const lines = entries.map((e) => `    ${JSON.stringify(e)}`).join(',\n');
+  return `${top},\n  "entries": [\n${lines}\n  ]\n}\n`;
+}
+
 export interface RecordingOptions {
   /** The app's name, for the trace. */
   app?: string;
@@ -68,11 +76,15 @@ export class RecordingPeripheral implements Peripheral {
   }
 
   request(req: BleRequest): void {
+    let t: number;
     if (req.op === 'connect' && this.start === undefined) {
       this.start = this.clock();
       this.recorded = new Date().toISOString();
+      t = 0;
+    } else {
+      t = this.time();
     }
-    if (req.op !== 'close') this.entries.push({ t: this.time(), request: req });
+    if (req.op !== 'close') this.entries.push({ t, request: req });
     this.inner.request(req);
   }
 

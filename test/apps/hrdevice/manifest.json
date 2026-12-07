@@ -1,0 +1,14 @@
+{
+  "name": "HR Device",
+  "version": "1.0",
+  "author": "suuntoplus-sandbox tests",
+  "description": "Test app: a BLE heart rate sensor (service 0x180D, measurement 0x2A37)",
+  "type": "device",
+  "usage": "workout",
+  "modificationTime": 1796500000,
+  "out": [
+    { "name": "con" },
+    { "name": "hr" }
+  ],
+  "template": [{ "name": "t.html" }]
+}
