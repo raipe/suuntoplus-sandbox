@@ -9,6 +9,13 @@
 // Peripherals: SimulatedPeripheral (ble-simulated.ts, the default), and others that implement Peripheral.
 // Requests and events are plain data, so that a peripheral could sit on the other side of a message channel.
 //
+// Events, beyond passing them on: 101 DISCONNECTED makes Ble ask the peripheral to reconnect (the watch
+// reconnects by itself); 112 CONNECT_FAILED ends the connection, so its id is no longer valid and the app may
+// connect again; 108 undoes the registration; 109 enables notifications on the charId, and a 106 on a charId
+// without it is dropped and logged. Notifications longer than 124 bytes (MTU 127 − 3) are delivered and
+// logged: a watch would not get them like that. After close() (the app is unloaded) events are ignored.
+// Assumed: registrations and enabled notifications survive a reconnect on the app's side.
+//
 // Errors are thrown as on the watch, "Duktape BLE API err N": 1 already connected, 3 no such connection,
 // 5 invalid parameters, 6 characteristic already registered, 7 characteristic not registered.
 //
@@ -35,6 +42,8 @@ export const BLE_EVENT = {
 /** charId of connection events (100, 101, 111, 112). */
 export const CONNECTION_CHAR_ID = -1;
 const MAX_WRITE = 20;
+/** Longest notification a watch gets: MTU 127 − 3. */
+const MAX_NOTIFICATION = 124;
 
 /** What the app asked for, as the peripheral gets it. UUIDs are text, big-endian. */
 export type BleRequest =
@@ -99,16 +108,26 @@ export class Ble {
   private readonly enabled = new Set<number>();
   private readonly peripheral: Peripheral;
   private readonly emitFn: BleEmit;
+  private readonly log: (text: string) => void;
+  private closed = false;
 
   constructor(peripheral: Peripheral, emit: BleEmit, now: () => number, log: (text: string) => void) {
     this.peripheral = peripheral;
     this.emitFn = emit;
+    this.log = log;
     peripheral.attach({ emit: (e) => this.onEvent(e), now, log });
   }
 
   /** The app's clock moved to `now`. */
   advance(now: number): void {
     this.peripheral.advance?.(now);
+  }
+
+  /** The app is unloaded: the peripheral closes, and later events are ignored. */
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    if (this.connection) this.peripheral.request({ op: 'close' });
   }
 
   // ---- appConn ----
@@ -119,10 +138,11 @@ export class Ble {
       handler.release();
       throw new BleError(1);
     }
-    this.connection = { id: this.nextId++, handler };
+    const id = this.nextId++;
+    this.connection = { id, handler };
     const params = search.filter((s) => Array.isArray(s) || s instanceof Uint8Array).map((s) => Array.from(s as ArrayLike<number>, Number));
-    this.peripheral.request({ op: 'connect', search: params });
-    return this.connection.id;
+    this.peripheral.request({ op: 'connect', search: params }); // may answer at once, even 112
+    return id;
   }
 
   regUuid(id: JsValue, charId: JsValue, service: JsValue, characteristic: JsValue): void {
@@ -156,10 +176,28 @@ export class Ble {
 
   private onEvent(e: BleEvent): void {
     const c = this.connection;
-    if (!c) return;
-    if (e.eventId === BLE_EVENT.CONFIG_DONE) this.enabled.add(e.charId);
+    if (!c || this.closed) return;
+    switch (e.eventId) {
+      case BLE_EVENT.CONFIG_DONE:
+        this.enabled.add(e.charId);
+        break;
+      case BLE_EVENT.UUID_REGISTER_FAILED:
+        this.registered.delete(e.charId);
+        break;
+      case BLE_EVENT.NOTIFICATION:
+        if (!this.enabled.has(e.charId)) {
+          this.log(`notification on ${e.charId}, which the app has not enabled: dropped`);
+          return;
+        }
+        if ((e.data?.length ?? 0) > MAX_NOTIFICATION) this.log(`notification of ${e.data!.length} bytes on ${e.charId}: a watch gets at most ${MAX_NOTIFICATION}`);
+        break;
+      case BLE_EVENT.CONNECT_FAILED:
+        this.connection = undefined;
+        break;
+    }
     const data = e.data ? Uint8Array.from(e.data) : undefined;
     this.emitFn(c.handler, data ? [e.charId, e.eventId, data] : [e.charId, e.eventId]);
+    if (e.eventId === BLE_EVENT.DISCONNECTED) this.peripheral.request({ op: 'reconnect' });
   }
 
   /** Throws unless `id` is the connection's. */
