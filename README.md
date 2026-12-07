@@ -5,8 +5,8 @@ compiled to WebAssembly, and measures their memory. Usable from TypeScript (test
 
 **Unofficial.** Not affiliated with or endorsed by Suunto. SuuntoPlus is a trademark of Suunto.
 
-Status: Apps run their callbacks, resources, timers, the scripts of their templates and BLE (`appConn`, with one
-simulated peripheral); nothing is rendered. The figures are close to the watch's but not calibrated against it: see
+Status: Apps run their callbacks, resources, timers, the scripts of their templates and BLE (`appConn`, with a
+simulated peripheral, a real device, or a recorded session); nothing is rendered. The figures are close to the watch's but not calibrated against it: see
 [How close to the watch](#how-close-to-the-watch). Plans are in [PLAN.md](PLAN.md).
 
 ## Install
@@ -39,6 +39,27 @@ evaluate, timers and subscriptions, onExerciseEnd and getSummaryOutputs, and pri
 
 All figures are above the baseline (the engine and the watch's native functions). `--memory-limit <bytes>` runs
 with a heap budget; `--json <file>` writes everything as JSON. `--help` lists all options.
+
+### BLE devices
+
+Device apps talk to a simulated peripheral by default. To use a real one, install the optional
+[webbluetooth](https://www.npmjs.com/package/webbluetooth) package (prebuilt for Windows, macOS and Linux) and
+record a session, then replay it as often as you like:
+
+```
+npx suuntoplus-sandbox hr.dev --ble-device any --ticks 60 --record hr-trace.json
+npx suuntoplus-sandbox hr.dev --ticks 60 --ble-replay hr-trace.json
+```
+
+- `--ble-device <name|id>` connects to the device with that name or id, or with `any` to the first one that
+  matches the app's search parameters, and runs in real time: `--ticks` are seconds, Ctrl+C ends early.
+- Web Bluetooth only gives access to services named before connecting. Services in the app's search
+  parameters and 16-byte arrays found in its code are declared; declare others with `--ble-service <uuid>`.
+  If the app registers one that is not declared, it gets 108 and the log says which UUID to add.
+- `--record <file>` writes every request and event with its time. `--ble-replay <file>` plays it back on the
+  simulated clock: answers to the app's requests at once, notifications and disconnects at their recorded
+  time after the connect. Where the app does something the recording lacks, the log says so and the
+  simulated peripheral answers.
 
 `--breakdown` adds what the memory consists of, after load, with the view open and at the last tick:
 
@@ -84,7 +105,9 @@ app.dispose();
   `data.jsn`), `startTime` (for `/Dev/Time`), `canvasSize`.
 - `call(callback, eventId?)` runs a callback through the minified dispatcher, only if main.js implements it.
   Work it causes (subscriptions, `$.get` callbacks, events put to `/Zapp/{zapp_index}/Event`) runs after it.
-- `tick(seconds?)` advances the simulated clock: time-dependent resources, evaluate, timers that are due.
+- `tick(seconds?)` advances the simulated clock to the next whole second: time-dependent resources, BLE events
+  that are due, evaluate, timers that are due. `advance(ms)` moves it within a second (timers and BLE only);
+  `nextTimerDue()` says when the next timer fires.
 - `resources` feeds manifest inputs, `$.get` and `$.subscribe`; `missingResources()` lists paths read without a
   value. `setInput`/`getInput`/`getOutput`/`outputs()` use manifest names. `app.storage` is the localStorage.
 - `openView(template)`, `pressButton(name, event?)`, `closeView()` run template scripts without rendering.
@@ -92,15 +115,24 @@ app.dispose();
   With `breakdown: true` every checkpoint has one. `gcAfterScripts: true` runs a full GC after every script.
 - `checkpoint(label)` and `memory()` give the figures the command prints. `app.log` has trace/systemEvent
   output, script errors and calls to functions that are approximated or not simulated.
-- `ble` is the peripheral behind `appConn`: `ble.notify(charId, bytes)` sends a notification (106) if the
-  app has enabled them (`ble.notifying(charId)`), and `ble.writes` lists what the app wrote.
-- `runDefaultScenario(app, { ticks })` is the command's scenario.
+- `ble` is the simulated peripheral behind `appConn` (the default): `ble.notify(charId, bytes)` sends a
+  notification (106) if the app has enabled them (`ble.notifying(charId)`), `ble.writes` lists what the app
+  wrote, `ble.disconnect({ stayAway })` and `ble.comeBack()` take the device away and back, and
+  `ble.failNext(op)` makes the next `connect`, `register`, `enableNotifications`, `read` or `write` fail.
+- `peripheral` (option) puts another device behind `appConn`: anything that implements `Peripheral`
+  (requests and events as plain data). `WebBluetoothPeripheral(bluetooth, { services })` is a real device
+  through a Web Bluetooth `Bluetooth` (the browser's `navigator.bluetooth`, or one from the webbluetooth
+  package in Node); `RecordingPeripheral(inner)` records a session as a trace (`trace()`, `formatTrace`);
+  `ReplayPeripheral(parseTrace(text))` plays one back.
+- `runDefaultScenario(app, { ticks })` is the command's scenario. `runRealtime(app, { seconds, signal })` and
+  `runDefaultScenarioRealtime(app, { ticks, signal })` run in real time, for real devices.
 
 Simulated: `$` (`get`, `put`, `subscribe`, `unsubscribe`), `setTimeout`/`setInterval` and their clear functions
 on the simulated clock, `localStorage`, `evalFile`, `control(target, 'REFRESH')`, `trace`, `systemEvent`, and
-`appConn` with one peripheral that is always in range: `connect` (111, then 100), `regUuid` (107), `enaCharNotf`
-(109), `readChar` (102 with the last value notified, else 103), `writeChar` (104, at most 20 bytes), each answered
-after the calling script. Disconnects and failed connections are not simulated.
+`appConn` (`connect`, `regUuid`, `enaCharNotf`, `readChar`, `writeChar` with at most 20 bytes), answered after the
+calling script, with disconnects (101, then the watch's own reconnect: 100) and failures (112, 108, 110, 103,
+105). Notifications the app has not enabled are dropped; ones longer than 124 bytes (the watch's MTU 127 − 3)
+are delivered and logged.
 Approximated: `translate` returns its text, `formatValue` the plain value. The other functions of the
 SuuntoPlus reference (`setText`, `setStyle`, `next`, ...) are stubs that log the call.
 
@@ -148,9 +180,12 @@ on the watch, so the sandbox is built from what can be observed:
   apps; estimates from watch logs and forum tests are around 28-37 KB), whether the firmware runs a GC
   between callbacks (`--gc-after-callbacks` gives the lower bound), and how the watch's allocator fragments:
   it needs contiguous free space, so a large block can fail while enough memory is free in total.
-- **Not simulated**: rendering (template scripts run, elements are not drawn), BLE beyond one peripheral that
-  answers every request (no disconnects, failures or search), the
-  accelerometer, and the exact output of `formatValue` and `translate`.
+- **Not simulated**: rendering (template scripts run, elements are not drawn), more than one BLE connection,
+  the accelerometer, and the exact output of `formatValue` and `translate`. With a real BLE device, the
+  computer's Bluetooth stack stands in for the watch's: MTU, timing and how a device is chosen differ.
+- **Assumed for BLE**: a connect keeps searching until a device is found; two search parameters must both
+  match; registrations and enabled notifications survive a reconnect; failed reconnect attempts are not shown
+  to the app.
 
 Treat the figures as a close estimate for comparing versions of an app and finding what takes memory, and
 test on a watch before relying on an app.

@@ -106,7 +106,9 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
    Ideas: ask Suunto about a way to read the script heap; the firmware's `JSalloc` log lines when an app
    runs out of memory, compared with the sandbox's largest request.
 
-Later: BLE disconnects and failures (`appConn` has one peripheral that always answers), accelerometer, a resource catalogue with default values, real `formatValue` formats.
+6. **Real BLE devices** (done 2026-12-07): `appConn` over a `Peripheral` (simulated, Web Bluetooth, recording,
+   replay), disconnects and failures, real-time mode; `--ble-device`, `--record`, `--ble-replay` (see
+   Decisions). Checked with a scan on Windows; not yet with a connected device.
 
 ## Decisions
 
@@ -127,6 +129,18 @@ Later: BLE disconnects and failures (`appConn` has one peripheral that always an
   256 KB arena (what 16-bit pointers / 4 can address) with a best-fit allocator of our own; the watch's
   allocator is unknown, so where fragmentation makes allocations fail is not modelled. Unbounded recursion
   now runs out of memory before Duktape's call depth limit, as on a ~130 KB watch heap.
+- **Real BLE devices: record, then replay** (2026-12-07): a device app runs against a real device once, in real
+  time, and the session is recorded; replaying it on the simulated clock gives repeatable tests and memory runs
+  on real data without hardware. Chosen over a recorder without the app, which records only devices that stream
+  once notifications are on, and need not match what the app does; running live needs the same parts anyway.
+  For a VS Code simulator later: BLE and the App run in the extension host (a webview cannot use Web
+  Bluetooth), requests and events are plain data, and the host chooses the device.
+- **webbluetooth for BLE in Node** (2026-12-07): version 7.1.1 (napi-rs over the btleplug crate) has prebuilt
+  binaries, Windows included, and scanned on Windows 11. A device is chosen with `deviceFound(device) =>
+  boolean`; `requestDevice` rejects with "no devices found" after `scanTime` (10 s); only the filter's services
+  and `optionalServices` are granted (all of them if both are empty). `@abandonware/noble` was ruled out: on
+  Windows it needs a WinUSB dongle. An optional dependency, loaded only by `--ble-device`. Not checked yet:
+  notifications, `gattserverdisconnected` when a device is switched off, `gatt.connect()` again after it.
 
 ## Measurements so far
 
@@ -192,9 +206,14 @@ Findings to follow up:
   if its engine matches.
 - **Engine blocks in "largest block".** evaluate's ~1 KB largest block is likely the value stack growing, not app
   data. The breakdown shows stacks separately (`stacks`), but the per-callback "largest block" still mixes them.
-- Device apps (`.dev`) run against one simulated BLE peripheral (`App.ble`).
+- Device apps (`.dev`) run against a simulated BLE peripheral (`App.ble`), a real device, or a recorded trace.
 
 ## Open questions
+
+- **BLE on the watch**, assumed in the sandbox and to check on a watch: does a connect keep searching until a
+  device is found (112 only when a found device fails)? Must two search parameters both match? Do
+  registrations and enabled notifications survive the automatic reconnect after 101, and does the app see
+  failed reconnect attempts? Do 101 and 112 have charId -1, like 111 and 100?
 
 - **Engine fidelity**: is the watch's build Duktape 2.7.0's `low_memory` config with 16-bit fields and pointers?
   The buffer header matches it (12 bytes); other structures, the version and the options that only change

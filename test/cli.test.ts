@@ -4,7 +4,8 @@ import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const cli = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
-const fixture = (name: string) => fileURLToPath(new URL(`./fixtures/${name}.fea`, import.meta.url));
+const file = (name: string) => fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url));
+const fixture = (name: string) => file(`${name}.fea`);
 const run = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8' });
 
 describe('command line', () => {
@@ -60,5 +61,31 @@ describe('command line', () => {
     assert.equal(run(fixture('counter'), '--ticks', 'x').status, 2);
     assert.equal(run('no-such-file.fea').status, 2);
     assert.match(run('--help').stdout, /Usage:/);
+  });
+
+  it('replays a BLE trace', () => {
+    // evaluate connects at tick 1 (1000 ms); notifications follow at 3000 + 1000 i ms after it, so tick 8
+    // (8000 ms) has i = 4: hr 124. The app runs from tick 4.
+    const r = run(file('hrdevice.dev'), '--ticks', '8', '--ble-replay', file('hr-trace.json'));
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /Outputs: con=1, hr=124/);
+  });
+
+  it('refuses a file that is not a trace', () => {
+    const r = run(file('hrdevice.dev'), '--ble-replay', fileURLToPath(new URL('../package.json', import.meta.url)));
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /cannot read trace .*not a BLE trace/);
+  });
+
+  it('refuses --ble-device with --ble-replay', () => {
+    const r = run(file('hrdevice.dev'), '--ble-device', 'HRM', '--ble-replay', file('hr-trace.json'));
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /use either --ble-device or --ble-replay/);
+  });
+
+  it('refuses --record without --ble-device', () => {
+    const r = run(file('hrdevice.dev'), '--record', 'x.json');
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /--record needs --ble-device/);
   });
 });
