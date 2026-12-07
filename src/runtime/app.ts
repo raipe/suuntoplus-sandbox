@@ -11,7 +11,8 @@
 // callbacks, timers, events put to /Zapp/{zapp_index}/Event) is queued and run after the current
 // callback, before control returns to the host.
 //
-// Time: a simulated clock, in ms since load. tick() advances it by one second.
+// Time: a simulated clock, in ms since load. tick() advances it to the next whole second; advance(ms) moves
+// it within a second (timers and BLE only), which is how runRealtime (realtime.ts) keeps it with the wall clock.
 //
 // Views: openView(template) runs the template's scripts in the app's heap, without rendering: uiView
 // onLoad and onActivate (global code), canvas build functions (with a drawing context that ignores
@@ -325,12 +326,13 @@ export class App {
   }
 
   /**
-   * Advances the simulated clock by `seconds` (default 1). Each second: time-dependent resources update
-   * (notifying subscribers and inputs), evaluate runs, and timers that came due fire.
+   * Advances the simulated clock by `seconds` (default 1), each to the next whole second. Each second:
+   * time-dependent resources update (notifying subscribers and inputs), BLE events due arrive, evaluate
+   * runs, and timers that came due fire.
    */
   tick(seconds = 1): void {
     for (let i = 0; i < seconds; i++) {
-      this.timeMs += 1000;
+      this.timeMs = (Math.floor(this.timeMs / 1000) + 1) * 1000;
       for (const path of this.resources.dynamicPaths()) this.resourceChanged(path);
       this.appConn.advance(this.timeMs);
       if (this.has('evaluate')) this.enqueue({ kind: 'callback', callback: 'evaluate' });
@@ -338,6 +340,24 @@ export class App {
       this.flush();
       this.updateFormats();
     }
+  }
+
+  /**
+   * Moves the simulated clock forward by `ms` without a tick: BLE events due arrive and timers due fire;
+   * resources are not updated and evaluate does not run.
+   */
+  advance(ms: number): void {
+    this.timeMs += Math.max(0, ms);
+    this.appConn.advance(this.timeMs);
+    this.queueDueTimers();
+    this.flush();
+  }
+
+  /** When the next timer is due, in simulated ms, if any is set. */
+  nextTimerDue(): number | undefined {
+    let due: number | undefined;
+    for (const t of this.timers.values()) if (due === undefined || t.due < due) due = t.due;
+    return due;
   }
 
   /** The open view's template file, if any. */
