@@ -12,7 +12,7 @@ import { Engine, JsRef, type JsValue } from '../engine/engine.ts';
 import type { AppStorage } from './storage.ts';
 import type { Ble } from './ble.ts';
 
-export type LogKind = 'trace' | 'systemEvent' | 'unimplemented' | 'approximated' | 'resource' | 'error';
+export type LogKind = 'trace' | 'systemEvent' | 'unimplemented' | 'approximated' | 'resource' | 'error' | 'ble';
 
 export interface LogEntry {
   kind: LogKind;
@@ -37,7 +37,7 @@ export interface NativeHost {
   defer(label: string, fn: JsRef, args: JsValue[]): void;
   /** control(target, command): returns false if the command is not simulated. */
   control(target: string, command: string): boolean;
-  /** The simulated BLE peripheral behind appConn. */
+  /** appConn's rules, over the app's peripheral. */
   ble: Ble;
 }
 
@@ -155,12 +155,15 @@ export function installNatives(ctx: NativeContext): void {
     return value;
   });
 
-  // appConn: BLE, answered by the simulated peripheral (ble.ts).
+  // appConn: BLE, the watch's rules (ble.ts) over the app's peripheral.
   const conn = newObject(engine);
   // connect keeps only its handler; the other calls keep no argument.
   engine.defineFunction(conn, 'connect', (zapp, handler, ...rest) => {
-    dropRefs([zapp, ...rest]);
-    return host.ble.connect(handler);
+    try {
+      return host.ble.connect(handler, rest);
+    } finally {
+      dropRefs([zapp, ...rest]);
+    }
   });
   const keepNone = (f: (...args: JsValue[]) => void) => (...args: JsValue[]) => {
     try {

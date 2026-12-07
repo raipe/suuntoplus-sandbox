@@ -34,6 +34,15 @@ export {
   type ManifestOutput,
 } from './runtime/fea.ts';
 export { type LogEntry, type LogKind } from './runtime/natives.ts';
+export {
+  BLE_EVENT,
+  uuidText,
+  type BleEvent,
+  type BleRequest,
+  type Peripheral,
+  type PeripheralHost,
+} from './runtime/ble.ts';
+export { SimulatedPeripheral } from './runtime/ble-simulated.ts';
 export { AppStorage } from './runtime/storage.ts';
 export { readZip } from './runtime/zip.ts';
 export { runDefaultScenario, type ScenarioOptions, type ScenarioResult } from './runtime/scenario.ts';
