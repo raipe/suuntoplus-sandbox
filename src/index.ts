@@ -47,6 +47,17 @@ export { parseTrace, RecordingPeripheral, ReplayPeripheral, type BleTrace, type 
 export { AppStorage } from './runtime/storage.ts';
 export { readZip } from './runtime/zip.ts';
 export { runDefaultScenario, runDefaultScenarioRealtime, type RealtimeScenarioOptions, type ScenarioOptions, type ScenarioResult } from './runtime/scenario.ts';
+export {
+  findUuidCandidates,
+  searchFilter,
+  WebBluetoothPeripheral,
+  type BluetoothDeviceLike,
+  type BluetoothFilterLike,
+  type BluetoothLike,
+  type CharacteristicLike,
+  type GattServerLike,
+  type WebBluetoothOptions,
+} from './runtime/ble-web.ts';
 export { runRealtime, systemClock, type Clock, type RealtimeOptions } from './runtime/realtime.ts';
 export { normalizePath, Resources, type ResourceValue } from './runtime/resources.ts';
 export { arrowToFunction, parseXml, templateScripts, type ScriptKind, type TemplateScript, type XmlElement } from './runtime/template.ts';
