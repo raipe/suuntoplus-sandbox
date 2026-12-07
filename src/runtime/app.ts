@@ -332,6 +332,7 @@ export class App {
     for (let i = 0; i < seconds; i++) {
       this.timeMs += 1000;
       for (const path of this.resources.dynamicPaths()) this.resourceChanged(path);
+      this.appConn.advance(this.timeMs);
       if (this.has('evaluate')) this.enqueue({ kind: 'callback', callback: 'evaluate' });
       this.queueDueTimers();
       this.flush();
