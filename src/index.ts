@@ -43,6 +43,7 @@ export {
   type PeripheralHost,
 } from './runtime/ble.ts';
 export { SimulatedPeripheral } from './runtime/ble-simulated.ts';
+export { parseTrace, RecordingPeripheral, type BleTrace, type RecordingOptions, type TraceEntry } from './runtime/ble-trace.ts';
 export { AppStorage } from './runtime/storage.ts';
 export { readZip } from './runtime/zip.ts';
 export { runDefaultScenario, type ScenarioOptions, type ScenarioResult } from './runtime/scenario.ts';
