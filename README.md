@@ -111,6 +111,10 @@ app.dispose();
 - `resources` feeds manifest inputs, `$.get` and `$.subscribe`; `missingResources()` lists paths read without a
   value. `setInput`/`getInput`/`getOutput`/`outputs()` use manifest names. `app.storage` is the localStorage.
 - `openView(template)`, `pressButton(name, event?)`, `closeView()` run template scripts without rendering.
+  `app.ui` keeps what a display would show, for a host that draws it: `formats` (each `outputFormat`
+  script's latest result, in document order), `texts` and `styles` (from `setText` and `setStyle`, by
+  target), `takeCommands()` (`navigate`, `next`, `previous`, ... since the last call) and `canvases` (the
+  drawing calls of each canvas build, with the drawing state).
 - `breakdown(top?)` tells what the app holds now: bytes by kind, function bytes by source, the largest items.
   With `breakdown: true` every checkpoint has one. `gcAfterScripts: true` runs a full GC after every script.
 - `checkpoint(label)` and `memory()` give the figures the command prints. `app.log` has trace/systemEvent
@@ -133,8 +137,10 @@ on the simulated clock, `localStorage`, `evalFile`, `control(target, 'REFRESH')`
 calling script, with disconnects (101, then the watch's own reconnect: 100) and failures (112, 108, 110, 103,
 105). Notifications the app has not enabled are dropped; ones longer than 124 bytes (the watch's MTU 127 − 3)
 are delivered and logged.
-Approximated: `translate` returns its text, `formatValue` the plain value. The other functions of the
-SuuntoPlus reference (`setText`, `setStyle`, `next`, ...) are stubs that log the call.
+Approximated: `translate` returns its text, `formatValue` the plain value. Recorded in `app.ui` for a display:
+`setText`, `setStyle`, `navigate`, `next`, `previous`, `first`, `last`, `open`, `close`, `select`, and the canvas
+drawing calls. The other functions of the SuuntoPlus reference (`getStyle`, `playIndication`, ...) are stubs
+that log the call.
 
 ## Engine API
 

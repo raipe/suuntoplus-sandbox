@@ -1,0 +1,115 @@
+// What an app asks its display to show, for a host that draws it (a simulator). The sandbox does not
+// render; it records:
+//
+//   formats    each outputFormat script's latest result, in document order
+//   texts      setText(target, text), latest per target
+//   styles     setStyle(target, property, value), latest per target and property
+//   commands   navigate/next/previous/first/last/open/close/select calls, in order, until taken
+//   canvases   the drawing calls of each canvas build function's latest run
+//
+// Targets are the selectors the app passes ("#id", "#feedback *", "uiViewSet"); applying them is up to
+// the host. All of it is cleared when a view opens or closes.
+import type { JsValue } from '../engine/engine.ts';
+
+export type UiCommandKind = 'navigate' | 'next' | 'previous' | 'first' | 'last' | 'open' | 'close' | 'select';
+
+export const UI_COMMANDS: readonly UiCommandKind[] = ['navigate', 'next', 'previous', 'first', 'last', 'open', 'close', 'select'];
+
+export interface UiCommand {
+  kind: UiCommandKind;
+  /** Selector of the element, such as "uiViewSet". */
+  target: string;
+  /** The other arguments, such as navigate's index, immediate and relative. */
+  args: JsValue[];
+}
+
+/** Drawing state a drawing call used (set as properties on the context). */
+export interface CanvasStyle {
+  fillStyle: string;
+  strokeStyle: string;
+  lineWidth: number;
+  lineCap: string;
+  font: string;
+  textAlign: string;
+  textBaseline: string;
+}
+
+export interface CanvasOp {
+  /** Context method, such as "arc" or "fillText". */
+  op: string;
+  args: JsValue[];
+  /** For calls that draw (stroke, fill, fillText, fillRect, strokeRect, clearRect). */
+  style?: CanvasStyle;
+}
+
+export interface CanvasDrawing {
+  /** The canvas object's id, if it has one. */
+  id?: string;
+  /** Width and height the build function was given. */
+  size: number;
+  ops: CanvasOp[];
+}
+
+export interface FormattedValue {
+  /** The eval's input path. */
+  input?: string;
+  /** The script's result; undefined if it failed. */
+  value: JsValue;
+}
+
+/** Canvas context methods that draw, and so record the drawing state. */
+export const CANVAS_DRAW_OPS = ['stroke', 'fill', 'fillText', 'fillRect', 'strokeRect', 'clearRect'] as const;
+/** Canvas context methods that change the path or the transform. */
+export const CANVAS_PATH_OPS = [
+  'beginPath',
+  'closePath',
+  'moveTo',
+  'lineTo',
+  'arc',
+  'rect',
+  'quadraticCurveTo',
+  'bezierCurveTo',
+  'save',
+  'restore',
+  'translate',
+  'rotate',
+  'scale',
+] as const;
+
+export class UiState {
+  formats: FormattedValue[] = [];
+  readonly texts = new Map<string, string>();
+  readonly styles = new Map<string, Map<string, string>>();
+  /** By canvas build function, in document order. */
+  canvases: CanvasDrawing[] = [];
+  private commands: UiCommand[] = [];
+
+  setText(target: string, text: string): void {
+    this.texts.set(target, text);
+  }
+
+  setStyle(target: string, property: string, value: string): void {
+    let props = this.styles.get(target);
+    if (!props) this.styles.set(target, (props = new Map()));
+    props.set(property, value);
+  }
+
+  command(kind: UiCommandKind, target: string, args: JsValue[]): void {
+    this.commands.push({ kind, target, args });
+  }
+
+  /** The commands since the last call. */
+  takeCommands(): UiCommand[] {
+    const out = this.commands;
+    this.commands = [];
+    return out;
+  }
+
+  clear(): void {
+    this.formats = [];
+    this.texts.clear();
+    this.styles.clear();
+    this.canvases = [];
+    this.commands = [];
+  }
+}

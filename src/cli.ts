@@ -278,10 +278,11 @@ async function main(): Promise<number> {
 
     const unimplemented = new Map<string, number>();
     const approximated = new Map<string, number>();
+    const display = new Map<string, number>();
     const lines = new Map<string, number>(); // repeated lines are shown once, with a count
     for (const e of app.log) {
-      if (e.kind === 'unimplemented' || e.kind === 'approximated') {
-        const counts = e.kind === 'unimplemented' ? unimplemented : approximated;
+      if (e.kind === 'unimplemented' || e.kind === 'approximated' || e.kind === 'ui') {
+        const counts = e.kind === 'unimplemented' ? unimplemented : e.kind === 'ui' ? display : approximated;
         const fn = e.text.slice(0, e.text.indexOf('('));
         counts.set(fn, (counts.get(fn) ?? 0) + 1);
       } else if (e.kind === 'resource' && e.text.startsWith('no value for ')) {
@@ -303,6 +304,10 @@ async function main(): Promise<number> {
       console.log(
         `\nApproximated (translate returns its text, formatValue the plain value): ${[...approximated].map(([fn, c]) => `${fn} x${c}`).join(', ')}`,
       );
+    }
+    if (display.size) {
+      console.log(`
+Display calls (no display here; a simulator shows them): ${[...display].map(([fn, c]) => `${fn} x${c}`).join(', ')}`);
     }
     if (unimplemented.size) {
       console.log(

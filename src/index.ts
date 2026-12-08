@@ -35,6 +35,18 @@ export {
 } from './runtime/fea.ts';
 export { type LogEntry, type LogKind } from './runtime/natives.ts';
 export {
+  CANVAS_DRAW_OPS,
+  CANVAS_PATH_OPS,
+  UI_COMMANDS,
+  UiState,
+  type CanvasDrawing,
+  type CanvasOp,
+  type CanvasStyle,
+  type FormattedValue,
+  type UiCommand,
+  type UiCommandKind,
+} from './runtime/ui.ts';
+export {
   BLE_EVENT,
   uuidText,
   type BleEvent,

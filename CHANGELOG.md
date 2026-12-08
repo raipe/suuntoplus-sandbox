@@ -12,6 +12,9 @@
 - **Real time**: `runRealtime`, `runDefaultScenarioRealtime`, `App.advance` and `App.nextTimerDue`.
   `tick()` now advances to the next whole second (the same as before unless `advance` was used).
 - The fixture build keeps `.dev` for device apps.
+- **Display state**: `app.ui` keeps what a display would show, for a simulator: `outputFormat` script
+  results, `setText`/`setStyle`, navigation calls and canvas drawing calls. These natives now log as `ui`
+  instead of `unimplemented`, and the command lists them as display calls.
 
 ## 0.1.0 (2026-12-06)
 

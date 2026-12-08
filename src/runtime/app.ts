@@ -15,8 +15,9 @@
 // it within a second (timers and BLE only).
 //
 // Views: openView(template) runs the template's scripts in the app's heap, without rendering: uiView
-// onLoad and onActivate (global code), canvas build functions (with a drawing context that ignores
+// onLoad and onActivate (global code), canvas build functions (with a drawing context that records the
 // drawing), and outputFormat scripts (again on each tick). Button handlers run with pressButton().
+// What a display would show (format results, setText/setStyle, navigation, drawings) is in app.ui.
 // closeView() runs onDeactivate and drops the subscriptions the view's scripts made.
 //
 // Assumptions: inputs and outputs start as 0 until their resource has a value; the `_` array keeps its
@@ -31,6 +32,7 @@ import { AppStorage } from './storage.ts';
 import { arrowToFunction, templateScripts, type TemplateScript } from './template.ts';
 import { computeBreakdown, type Breakdown } from './breakdown.ts';
 import { Ble, type Peripheral } from './ble.ts';
+import { CANVAS_DRAW_OPS, CANVAS_PATH_OPS, UiState, type CanvasDrawing, type CanvasStyle } from './ui.ts';
 import { SimulatedPeripheral } from './ble-simulated.ts';
 
 export interface AppOptions {
@@ -111,20 +113,22 @@ type Task =
 interface View {
   file: string;
   scripts: TemplateScript[];
-  builds: { fn: JsRef; id?: string }[];
-  formats: { fn: JsRef; input?: string }[];
+  /** Canvas build functions and outputFormat scripts in document order; fn is absent if it did not compile. */
+  builds: { fn?: JsRef; id?: string }[];
+  formats: { fn?: JsRef; input?: string }[];
   /** Subscriptions made by the view's scripts, dropped when it closes. */
   subscriptions: Set<number>;
 }
 
-/** Drawing context for canvas build functions: properties to set and methods that draw nothing. */
+/**
+ * Drawing context for canvas build functions: the drawing state as properties, and measureText. The
+ * drawing methods are native (see installCanvas): they record the calls in app.ui.canvases.
+ */
 const CANVAS_CONTEXT = `({width:0,height:0,lineWidth:1,lineCap:'butt',strokeStyle:'#FFF',fillStyle:'#FFF',font:'',
 textAlign:'left',textBaseline:'top',
-beginPath:function(){},closePath:function(){},moveTo:function(){},lineTo:function(){},arc:function(){},
-rect:function(){},stroke:function(){},fill:function(){},fillText:function(){},fillRect:function(){},
-strokeRect:function(){},clearRect:function(){},save:function(){},restore:function(){},translate:function(){},
-rotate:function(){},scale:function(){},quadraticCurveTo:function(){},bezierCurveTo:function(){},
 measureText:function(t){return {width:String(t).length*10}}})`;
+
+const STYLE_KEYS = ['fillStyle', 'strokeStyle', 'lineWidth', 'lineCap', 'font', 'textAlign', 'textBaseline'] as const;
 
 interface Timer {
   id: number;
@@ -163,6 +167,8 @@ export class App {
   readonly log: LogEntry[];
   /** The BLE device behind appConn. */
   readonly peripheral: Peripheral;
+  /** What the open view shows: formatted values, setText/setStyle, navigation and canvas drawings. */
+  readonly ui = new UiState();
   /** appConn: the watch's rules on top of the peripheral. */
   private readonly appConn: Ble;
   /** Engine bytes before main.js; see MemoryReport.baseline. */
@@ -180,6 +186,8 @@ export class App {
   private readonly startTime: number;
   private canvasSize = 466;
   private canvas: JsRef | undefined;
+  /** The canvas a build function is drawing on, while it runs. */
+  private drawing: CanvasDrawing | undefined;
   private view: View | undefined;
   private readonly queue: Task[] = [];
   private readonly subscriptions = new Map<number, { path: string; fn: JsRef | undefined }>();
@@ -247,6 +255,9 @@ export class App {
         get ble() {
           return app!.appConn;
         },
+        get ui() {
+          return app!.ui;
+        },
       };
       installNatives({ engine, storage, files: pkg.files, host, log: (kind, text) => app!.addLog(kind, text) });
 
@@ -261,6 +272,7 @@ export class App {
       app = new App(engine, pkg, storage, io, log, options.startTime ?? DEFAULT_START_TIME, options.peripheral ?? new SimulatedPeripheral());
       app.canvasSize = options.canvasSize ?? 466;
       app.canvas = engine.evaluate(CANVAS_CONTEXT, { kind: 'expression', name: 'canvas', asRef: true }) as JsRef;
+      app.installCanvas();
       const start = app.startTime;
       app.resources.set('/Dev/Time', (t) => start + Math.floor(t / 1000));
       for (const [path, value] of Object.entries(options.resources ?? {})) app.resources.set(path, value);
@@ -377,6 +389,7 @@ export class App {
     if (!bytes) throw new Error(`no template ${file} in the package`);
     const view: View = { file, scripts: templateScripts(new TextDecoder().decode(bytes)), builds: [], formats: [], subscriptions: new Set() };
     this.view = view;
+    this.ui.clear();
     for (const kind of ['onLoad', 'onActivate'] as const) {
       for (const s of view.scripts) if (s.kind === kind) this.runViewProgram(`${file} ${kind}`, s.source);
     }
@@ -385,9 +398,9 @@ export class App {
       const fn = this.guarded(`${file} ${s.kind}`, () =>
         this.engine.evaluate(arrowToFunction(s.source), { kind: 'expression', name: `${file} ${s.kind}`, asRef: true }),
       );
-      if (!(fn instanceof JsRef)) continue;
-      if (s.kind === 'build') view.builds.push({ fn, id: s.id });
-      else view.formats.push({ fn, input: s.detail });
+      const ref = fn instanceof JsRef ? fn : undefined;
+      if (s.kind === 'build') view.builds.push({ fn: ref, id: s.id });
+      else view.formats.push({ fn: ref, input: s.detail });
     }
     this.refreshCanvases();
     this.updateFormats();
@@ -406,9 +419,10 @@ export class App {
     if (!view) return;
     for (const s of view.scripts) if (s.kind === 'onDeactivate') this.runViewProgram(`${view.file} onDeactivate`, s.source);
     this.view = undefined;
+    this.ui.clear();
     for (const token of view.subscriptions) this.unsubscribe(token);
-    for (const b of view.builds) b.fn.release();
-    for (const f of view.formats) f.fn.release();
+    for (const b of view.builds) b.fn?.release();
+    for (const f of view.formats) f.fn?.release();
   }
 
   setInput(name: string, value: JsValue): void {
@@ -567,22 +581,52 @@ export class App {
     const view = this.view;
     if (!view || !this.canvas) return;
     const id = target?.startsWith('#') ? target.slice(1) : undefined;
-    for (const b of view.builds) {
-      if (id !== undefined && b.id !== id) continue;
-      this.engine.set(this.canvas, 'width', this.canvasSize);
-      this.engine.set(this.canvas, 'height', this.canvasSize);
-      this.guarded(`${view.file} build`, () => this.engine.call(b.fn, [this.canvas!]));
-    }
+    view.builds.forEach((b, i) => {
+      if (!b.fn || (id !== undefined && b.id !== id)) return;
+      this.engine.set(this.canvas!, 'width', this.canvasSize);
+      this.engine.set(this.canvas!, 'height', this.canvasSize);
+      const drawing: CanvasDrawing = { id: b.id, size: this.canvasSize, ops: [] };
+      this.ui.canvases[i] = drawing;
+      this.drawing = drawing;
+      try {
+        this.guarded(`${view.file} build`, () => this.engine.call(b.fn!, [this.canvas!]));
+      } finally {
+        this.drawing = undefined;
+      }
+    });
+  }
+
+  /**
+   * The drawing methods of the canvas context, as natives that record each call in the canvas being
+   * built (calls outside a build function are dropped). Natives allocate nothing in the app's heap,
+   * as the watch's context would not.
+   */
+  private installCanvas(): void {
+    const canvas = this.canvas!;
+    const style = (): CanvasStyle => {
+      const s: Record<string, JsValue> = {};
+      for (const k of STYLE_KEYS) s[k] = this.engine.get(canvas, k);
+      return s as unknown as CanvasStyle;
+    };
+    const record = (op: string, draws: boolean) => (...args: JsValue[]) => {
+      for (const a of args) if (a instanceof JsRef) a.release();
+      if (!this.drawing) return;
+      const plain = args.filter((a) => !(a instanceof JsRef));
+      this.drawing.ops.push(draws ? { op, args: plain, style: style() } : { op, args: plain });
+    };
+    for (const op of CANVAS_DRAW_OPS) this.engine.defineFunction(canvas, op, record(op, true));
+    for (const op of CANVAS_PATH_OPS) this.engine.defineFunction(canvas, op, record(op, false));
   }
 
   /** Formats the open view's eval elements that use outputFormat scripts, with their current input. */
   private updateFormats(): void {
     const view = this.view;
     if (!view) return;
-    for (const f of view.formats) {
+    this.ui.formats = view.formats.map((f) => {
+      if (!f.fn) return { input: f.input, value: undefined };
       const value = f.input ? this.getResource(f.input) : undefined;
-      this.guarded(`${view.file} outputFormat`, () => this.engine.call(f.fn, [value]));
-    }
+      return { input: f.input, value: this.guarded(`${view.file} outputFormat`, () => this.engine.call(f.fn!, [value])) };
+    });
   }
 
   /** Runs script work started by the host: errors are logged and counted, then queued work runs. */
