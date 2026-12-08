@@ -102,6 +102,69 @@ describe('views', () => {
     app.dispose();
   });
 
+  it('keeps what the display shows: format results, setText/setStyle, navigation', async () => {
+    const xml =
+      '<uiView><eval><input>/A</input><outputFormat>script x =&gt; x + " km"</outputFormat></eval>' +
+      '<eval><input>/B</input><outputFormat>script x =&gt; [1].map(v =&gt; v)</outputFormat></eval>' +
+      '<eval><input>/A</input><outputFormat>Count_Threedigits</outputFormat></eval>' +
+      "<userInput><pushButton><name>down</name><onClick>next('uiViewSet');navigate('#menu', 2, true);setStyle('#t *', 'visibility', 'VISIBLE');setText('#t', 7)</onClick></pushButton></userInput></uiView>";
+    const app = await App.load(pkg([], 'return function(){}', {}, { 't.xml': xml }), { resources: { '/A': 3, '/B': 1 } });
+    app.openView('t');
+    // Script formats only, in document order; one that does not compile stays in its place.
+    assert.deepEqual(app.ui.formats, [
+      { input: '/A', value: '3 km' },
+      { input: '/B', value: undefined },
+    ]);
+    app.resources.set('/A', 4);
+    app.tick();
+    assert.equal(app.ui.formats[0]!.value, '4 km');
+
+    app.pressButton('down');
+    assert.equal(app.ui.texts.get('#t'), '7');
+    assert.equal(app.ui.styles.get('#t *')?.get('visibility'), 'VISIBLE');
+    assert.deepEqual(app.ui.takeCommands(), [
+      { kind: 'next', target: 'uiViewSet', args: [] },
+      { kind: 'navigate', target: '#menu', args: [2, true] },
+    ]);
+    assert.deepEqual(app.ui.takeCommands(), [], 'taken once');
+
+    app.closeView();
+    assert.equal(app.ui.texts.size, 0);
+    assert.deepEqual(app.ui.formats, []);
+    app.dispose();
+  });
+
+  it('records canvas drawing with the drawing state, per build', async () => {
+    const xml =
+      "<uiView><onLoad>function draw(c){c.lineWidth=4;c.strokeStyle='#F00';c.beginPath();c.arc(10,10,5,0,6.28);c.stroke();c.fillText('hi',1,2)}</onLoad>" +
+      '<object><id>g</id><type>canvas</type><build>ctx =&gt; draw(ctx)</build></object>' +
+      '<object><type>canvas</type><build>(c) =&gt; 1</build></object>' +
+      "<userInput><pushButton><name>up</name><onClick>control('#g','REFRESH')</onClick></pushButton></userInput></uiView>";
+    const app = await App.load(pkg([], 'return function(){}', {}, { 't.xml': xml }), { canvasSize: 280 });
+    app.openView('t');
+    const [g, broken] = [app.ui.canvases[0]!, app.ui.canvases[1]];
+    assert.equal(broken, undefined, 'a build that does not compile draws nothing');
+    assert.equal(g.id, 'g');
+    assert.equal(g.size, 280);
+    assert.deepEqual(
+      g.ops.map((o) => [o.op, o.args]),
+      [
+        ['beginPath', []],
+        ['arc', [10, 10, 5, 0, 6.28]],
+        ['stroke', []],
+        ['fillText', ['hi', 1, 2]],
+      ],
+    );
+    assert.equal(g.ops[2]!.style?.lineWidth, 4);
+    assert.equal(g.ops[2]!.style?.strokeStyle, '#F00');
+    assert.equal(g.ops[0]!.style, undefined, 'path calls carry no style');
+
+    app.pressButton('up');
+    assert.notEqual(app.ui.canvases[0], g, 'a refresh replaces the drawing');
+    assert.equal(app.ui.canvases[0]!.ops.length, 4);
+    app.dispose();
+  });
+
   it('view memory counts: globals from onLoad stay after the view closes', async () => {
     const app = await App.load(pkg([], 'return function(){}', {}, { 't.xml': '<uiView><onLoad>var big=new Array(500).join("x");</onLoad></uiView>' }));
     const before = app.checkpoint('before').live;

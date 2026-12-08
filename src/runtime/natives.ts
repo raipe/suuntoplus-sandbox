@@ -4,6 +4,8 @@
 // setObject), appConn and enabledZappId (BLE, see ble.ts), evalFile, setTimeout/clearTimeout (plus setInterval/clearInterval, which apps use though
 // the reference does not list them), trace, systemEvent.
 // Approximated: translate (returns its argument), formatValue (returns the value as text).
+// Recorded for a display (see ui.ts), with no other effect: setText, setStyle, navigate, next, previous,
+// first, last, open, close, select.
 // Everything else in the SuuntoPlus reference is a stub that records the call and returns undefined, so
 // apps run and the report shows what they needed.
 // Removed: Date. Apps on the watch have none (typeof Date is "undefined" in a template script). Only the
@@ -11,8 +13,9 @@
 import { Engine, JsRef, type JsValue } from '../engine/engine.ts';
 import type { AppStorage } from './storage.ts';
 import type { Ble } from './ble.ts';
+import { UI_COMMANDS, type UiState } from './ui.ts';
 
-export type LogKind = 'trace' | 'systemEvent' | 'unimplemented' | 'approximated' | 'resource' | 'error' | 'ble';
+export type LogKind = 'trace' | 'systemEvent' | 'unimplemented' | 'approximated' | 'ui' | 'resource' | 'error' | 'ble';
 
 export interface LogEntry {
   kind: LogKind;
@@ -39,6 +42,8 @@ export interface NativeHost {
   control(target: string, command: string): boolean;
   /** appConn's rules, over the app's peripheral. */
   ble: Ble;
+  /** Where setText, setStyle and the navigation calls are recorded, for a display. */
+  ui: UiState;
 }
 
 export interface NativeContext {
@@ -50,22 +55,7 @@ export interface NativeContext {
 }
 
 /** Native functions from the SuuntoPlus reference that are not simulated yet. */
-const STUBS = [
-  'unload',
-  'playIndication',
-  'setText',
-  'open',
-  'close',
-  'previous',
-  'next',
-  'first',
-  'last',
-  'select',
-  'navigate',
-  'setStyle',
-  'getStyle',
-  'gaugeControl',
-] as const;
+const STUBS = ['unload', 'playIndication', 'getStyle', 'gaugeControl'] as const;
 
 export function describe(v: JsValue): string {
   if (v instanceof JsRef) return '[function]';
@@ -209,6 +199,26 @@ export function installNatives(ctx: NativeContext): void {
       log('unimplemented', `control(${[target, command, ...rest].map(describe).join(', ')})`);
     }
   });
+
+  // Display calls: recorded in host.ui for a host that draws the view (the sandbox itself has no display).
+  const text = (v: JsValue) => (typeof v === 'string' ? v : describe(v));
+  engine.defineFunction(g, 'setText', (target, value, ...rest) => {
+    log('ui', `setText(${[target, value, ...rest].map(describe).join(', ')})`);
+    dropRefs([target, value, ...rest]);
+    host.ui.setText(text(target), text(value));
+  });
+  engine.defineFunction(g, 'setStyle', (target, property, value, ...rest) => {
+    log('ui', `setStyle(${[target, property, value, ...rest].map(describe).join(', ')})`);
+    dropRefs([target, property, value, ...rest]);
+    host.ui.setStyle(text(target), text(property), text(value));
+  });
+  for (const name of UI_COMMANDS) {
+    engine.defineFunction(g, name, (target, ...rest) => {
+      log('ui', `${name}(${[target, ...rest].map(describe).join(', ')})`);
+      dropRefs([target, ...rest]);
+      host.ui.command(name, text(target), rest.filter((a) => !(a instanceof JsRef)));
+    });
+  }
 
   for (const name of STUBS) {
     engine.defineFunction(g, name, (...args) => {

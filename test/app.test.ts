@@ -192,16 +192,17 @@ describe('App', () => {
     app.dispose();
   });
 
-  it('records calls to natives that are not implemented yet', async () => {
+  it('records calls to natives that are not implemented yet, and display calls', async () => {
     const app = await App.load(pkg(['onLoad'], 'return function(){setText("#x", 5);playIndication(function(){})}'));
     app.call('onLoad');
     assert.deepEqual(
       app.log.map((e) => [e.kind, e.text, e.callback]),
       [
-        ['unimplemented', 'setText("#x", 5)', 'onLoad'],
+        ['ui', 'setText("#x", 5)', 'onLoad'],
         ['unimplemented', 'playIndication([function])', 'onLoad'],
       ],
     );
+    assert.equal(app.ui.texts.get('#x'), '5');
     app.dispose();
   });
 
