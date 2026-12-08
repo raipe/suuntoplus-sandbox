@@ -78,7 +78,7 @@ function parseJson(files: Map<string, Uint8Array>, name: string): unknown {
   try {
     return JSON.parse(decoder.decode(bytes));
   } catch (e) {
-    throw new Error(`${name}: invalid JSON (${(e as Error).message})`);
+    throw new Error(`${name}: invalid JSON (${(e as Error).message})`, { cause: e });
   }
 }
 
