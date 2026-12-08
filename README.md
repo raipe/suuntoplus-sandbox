@@ -166,6 +166,7 @@ Requires Node 22.18 or later: the tests and the command run the TypeScript sourc
 ```
 npm install
 npm run typecheck
+npm run lint
 npm test
 npm run build
 ```
