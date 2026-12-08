@@ -99,6 +99,8 @@ export interface WebBluetoothOptions {
   retryMs?: number;
   /** Default: setTimeout. */
   setTimer?: (f: () => void, ms: number) => void;
+  /** Called when a device is found, before connecting to it. */
+  onDevice?: (device: { name?: string; id: string }) => void;
 }
 
 const bytesOf = (v: DataView): number[] => Array.from(new Uint8Array(v.buffer, v.byteOffset, v.byteLength));
@@ -108,6 +110,7 @@ export class WebBluetoothPeripheral implements Peripheral {
   private readonly services: Set<string>;
   private readonly retryMs: number;
   private readonly setTimer: (f: () => void, ms: number) => void;
+  private readonly onDevice: ((device: { name?: string; id: string }) => void) | undefined;
   private host?: PeripheralHost;
   private dev?: BluetoothDeviceLike;
   private server?: GattServerLike;
@@ -123,6 +126,7 @@ export class WebBluetoothPeripheral implements Peripheral {
     this.services = new Set(options.services.map((s) => s.toLowerCase()));
     this.retryMs = options.retryMs ?? 3000;
     this.setTimer = options.setTimer ?? ((f, ms) => setTimeout(f, ms));
+    this.onDevice = options.onDevice;
   }
 
   /** The device connected to, once one is found. */
@@ -199,6 +203,7 @@ export class WebBluetoothPeripheral implements Peripheral {
       }
     }
     if (!this.dev || this.closed) return;
+    this.onDevice?.(this.device!);
     try {
       this.server = await this.dev.gatt!.connect();
     } catch {

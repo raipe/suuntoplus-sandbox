@@ -180,7 +180,10 @@ async function main(): Promise<number> {
     }
     const services = [...new Set([...declared, ...findUuidCandidates(pkg)])];
     try {
-      web = new WebBluetoothPeripheral(await loadNodeBluetooth(device), { services });
+      web = new WebBluetoothPeripheral(await loadNodeBluetooth(device), {
+        services,
+        onDevice: (d) => console.error(`BLE: device ${d.name ?? '(no name)'} (${d.id})`),
+      });
       realDevice = true;
     } catch (e) {
       console.error((e as Error).message);
@@ -216,7 +219,7 @@ async function main(): Promise<number> {
     result = await runDefaultScenarioRealtime(app, { ticks, signal: abort.signal });
     process.off('SIGINT', stop);
     const d = web.device;
-    console.error(d ? `BLE: device ${d.name ?? '(no name)'} (${d.id})` : 'BLE: no device found');
+    if (!d) console.error('BLE: no device found');
     if (recording && o.record !== undefined) {
       if (d) recording.device = d;
       writeFileSync(o.record, formatTrace(recording.trace()));

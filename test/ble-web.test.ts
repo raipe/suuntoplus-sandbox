@@ -59,6 +59,16 @@ describe('Web Bluetooth peripheral', () => {
     assert.deepEqual(s.p.device, { name: 'HRM', id: 'AA:BB' });
   });
 
+  it('tells onDevice when a device is found, before connecting', async () => {
+    const bt = new FakeBluetooth({ [HR]: [HR_MEASUREMENT] });
+    const found: unknown[] = [];
+    const p = new WebBluetoothPeripheral(bt, { services: [], onDevice: (d) => found.push({ ...d, connected: bt.device.gatt.connected }) });
+    p.attach({ emit: () => {}, now: () => 0, log: () => {} });
+    p.request(CONNECT);
+    await settle();
+    assert.deepEqual(found, [{ name: 'HRM', id: 'AA:BB', connected: false }]);
+  });
+
   it('keeps searching while no device is found', async () => {
     const s = setup();
     s.bt.requestFailures = 2;
