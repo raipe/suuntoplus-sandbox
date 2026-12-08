@@ -307,7 +307,7 @@ async function main(): Promise<number> {
     }
     if (display.size) {
       console.log(`
-Display calls (no display here; a simulator shows them): ${[...display].map(([fn, c]) => `${fn} x${c}`).join(', ')}`);
+Display calls (recorded, not drawn): ${[...display].map(([fn, c]) => `${fn} x${c}`).join(', ')}`);
     }
     if (unimplemented.size) {
       console.log(

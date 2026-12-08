@@ -12,9 +12,13 @@
 - **Real time**: `runRealtime`, `runDefaultScenarioRealtime`, `App.advance` and `App.nextTimerDue`.
   `tick()` now advances to the next whole second (the same as before unless `advance` was used).
 - The fixture build keeps `.dev` for device apps.
-- **Display state**: `app.ui` keeps what a display would show, for a simulator: `outputFormat` script
+- **Display state**: `app.ui` records what the view asks its display to show: `outputFormat` script
   results, `setText`/`setStyle`, navigation calls and canvas drawing calls. These natives now log as `ui`
   instead of `unimplemented`, and the command lists them as display calls.
+- **Value formats**: named formats (`Count_Threedigits`, `Speed_Threedigits`, `Duration_Training`, ...) for
+  evals and `formatValue`, from a format spec the `formats` option takes (none is included), in metric or
+  imperial (`unitSystem`). Also `keyValue` and `time`/`duration` token formats.
+  `app.ui.formats` now covers every eval, not only `outputFormat` scripts.
 
 ## 0.1.0 (2026-12-06)
 

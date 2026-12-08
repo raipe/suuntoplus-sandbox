@@ -1,14 +1,13 @@
-// What an app asks its display to show, for a host that draws it (a simulator). The sandbox does not
-// render; it records:
+// What an app asks its display to show. Nothing is drawn; it is recorded:
 //
-//   formats    each outputFormat script's latest result, in document order
+//   formats    what each eval element shows, in document order (see format.ts)
 //   texts      setText(target, text), latest per target
 //   styles     setStyle(target, property, value), latest per target and property
 //   commands   navigate/next/previous/first/last/open/close/select calls, in order, until taken
 //   canvases   the drawing calls of each canvas build function's latest run
 //
-// Targets are the selectors the app passes ("#id", "#feedback *", "uiViewSet"); applying them is up to
-// the host. All of it is cleared when a view opens or closes.
+// Targets are kept as the app passes them ("#id", "#feedback *", "uiViewSet"), without resolving them to
+// elements. All of it is cleared when a view opens or closes.
 import type { JsValue } from '../engine/engine.ts';
 
 export type UiCommandKind = 'navigate' | 'next' | 'previous' | 'first' | 'last' | 'open' | 'close' | 'select';
@@ -50,11 +49,18 @@ export interface CanvasDrawing {
   ops: CanvasOp[];
 }
 
+/** What an eval element shows. */
 export interface FormattedValue {
   /** The eval's input path. */
   input?: string;
-  /** The script's result; undefined if it failed. */
+  /** Its outputFormat, if any. */
+  format?: string;
+  /** The input's value, or for an outputFormat script its result; undefined if there is none (or it failed). */
   value: JsValue;
+  /** The text, if the format is one the sandbox formats (a named format from the spec, keyValue, time). */
+  text?: string;
+  /** The unit of `text`, for a <postfix> element. */
+  unit?: string;
 }
 
 /** Canvas context methods that draw, and so record the drawing state. */
