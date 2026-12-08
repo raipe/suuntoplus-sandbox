@@ -17,7 +17,8 @@
 // Views: openView(template) runs the template's scripts in the app's heap, without rendering: uiView
 // onLoad and onActivate (global code), canvas build functions (with a drawing context that records the
 // drawing), and outputFormat scripts (again on each tick). Button handlers run with pressButton().
-// What a display would show (format results, setText/setStyle, navigation, drawings) is in app.ui.
+// app.ui records what the view asks its display to show (format results, setText/setStyle, navigation,
+// drawings).
 // closeView() runs onDeactivate and drops the subscriptions the view's scripts made.
 //
 // Assumptions: inputs and outputs start as 0 until their resource has a value; the `_` array keeps its
@@ -29,7 +30,8 @@ import { CALLBACKS, readFea, type CallbackName, type FeaPackage, type Manifest }
 import { describe, installNatives, type LogEntry, type LogKind, type NativeHost } from './natives.ts';
 import { normalizePath, Resources, type ResourceValue } from './resources.ts';
 import { AppStorage } from './storage.ts';
-import { arrowToFunction, templateScripts, type TemplateScript } from './template.ts';
+import { arrowToFunction, templateEvals, templateScripts, type TemplateEval, type TemplateScript } from './template.ts';
+import { Formatter, type FormatSpec, type UnitSystem } from './format.ts';
 import { computeBreakdown, type Breakdown } from './breakdown.ts';
 import { Ble, type Peripheral } from './ble.ts';
 import { CANVAS_DRAW_OPS, CANVAS_PATH_OPS, UiState, type CanvasDrawing, type CanvasStyle } from './ui.ts';
@@ -59,6 +61,13 @@ export interface AppOptions {
   gcAfterScripts?: boolean;
   /** The BLE device behind appConn. Default: a SimulatedPeripheral (see App.ble). */
   peripheral?: Peripheral;
+  /**
+   * Named value formats (Count_Threedigits, ...), for evals and formatValue (see format.ts). Without
+   * them, evals with a named format show the plain value.
+   */
+  formats?: FormatSpec;
+  /** Unit system the formats use; also /Settings/Unit/UnitsMode (0 metric, 1 imperial). Default metric. */
+  unitSystem?: UnitSystem;
 }
 
 /** Memory at a checkpoint. All byte figures are above the baseline. */
@@ -113,9 +122,10 @@ type Task =
 interface View {
   file: string;
   scripts: TemplateScript[];
-  /** Canvas build functions and outputFormat scripts in document order; fn is absent if it did not compile. */
+  /** Canvas build functions in document order; fn is absent if it did not compile. */
   builds: { fn?: JsRef; id?: string }[];
-  formats: { fn?: JsRef; input?: string }[];
+  /** Eval elements in document order, with the compiled function of an outputFormat script. */
+  evals: (TemplateEval & { fn?: JsRef })[];
   /** Subscriptions made by the view's scripts, dropped when it closes. */
   subscriptions: Set<number>;
 }
@@ -169,6 +179,8 @@ export class App {
   readonly peripheral: Peripheral;
   /** What the open view shows: formatted values, setText/setStyle, navigation and canvas drawings. */
   readonly ui = new UiState();
+  /** Value formats for evals and formatValue. */
+  readonly formatter: Formatter;
   /** appConn: the watch's rules on top of the peripheral. */
   private readonly appConn: Ble;
   /** Engine bytes before main.js; see MemoryReport.baseline. */
@@ -202,7 +214,7 @@ export class App {
   private breakdownAtCheckpoints = false;
   private gcAfterScripts = false;
 
-  private constructor(engine: Engine, pkg: FeaPackage, storage: AppStorage, io: JsRef, log: LogEntry[], startTime: number, peripheral: Peripheral) {
+  private constructor(engine: Engine, pkg: FeaPackage, storage: AppStorage, io: JsRef, log: LogEntry[], startTime: number, peripheral: Peripheral, formatter: Formatter) {
     this.engine = engine;
     this.package = pkg;
     this.manifest = pkg.manifest;
@@ -216,6 +228,7 @@ export class App {
       this.flushIfIdle();
     });
     this.peripheral = peripheral;
+    this.formatter = formatter;
     this.appConn = new Ble(
       peripheral,
       (fn, args) => this.hostEvent({ kind: 'script', label: 'BLE event', fn, args, release: false }),
@@ -258,6 +271,7 @@ export class App {
         get ui() {
           return app!.ui;
         },
+        format: (value, format) => app!.formatter.format(value, format)?.text,
       };
       installNatives({ engine, storage, files: pkg.files, host, log: (kind, text) => app!.addLog(kind, text) });
 
@@ -269,8 +283,10 @@ export class App {
       const io = engine.call(makeArray, [size], { asRef: true }) as JsRef;
       makeArray.release();
 
-      app = new App(engine, pkg, storage, io, log, options.startTime ?? DEFAULT_START_TIME, options.peripheral ?? new SimulatedPeripheral());
+      const formatter = new Formatter(options.formats, options.unitSystem);
+      app = new App(engine, pkg, storage, io, log, options.startTime ?? DEFAULT_START_TIME, options.peripheral ?? new SimulatedPeripheral(), formatter);
       app.canvasSize = options.canvasSize ?? 466;
+      app.resources.set('/Settings/Unit/UnitsMode', formatter.unitSystem === 'imperial' ? 1 : 0);
       app.canvas = engine.evaluate(CANVAS_CONTEXT, { kind: 'expression', name: 'canvas', asRef: true }) as JsRef;
       app.installCanvas();
       const start = app.startTime;
@@ -387,21 +403,19 @@ export class App {
     const file = template.endsWith('.xml') ? template : `${template}.xml`;
     const bytes = this.package.files.get(file);
     if (!bytes) throw new Error(`no template ${file} in the package`);
-    const view: View = { file, scripts: templateScripts(new TextDecoder().decode(bytes)), builds: [], formats: [], subscriptions: new Set() };
+    const xml = new TextDecoder().decode(bytes);
+    const view: View = { file, scripts: templateScripts(xml), builds: [], evals: templateEvals(xml), subscriptions: new Set() };
     this.view = view;
     this.ui.clear();
     for (const kind of ['onLoad', 'onActivate'] as const) {
       for (const s of view.scripts) if (s.kind === kind) this.runViewProgram(`${file} ${kind}`, s.source);
     }
-    for (const s of view.scripts) {
-      if (s.kind !== 'build' && s.kind !== 'outputFormat') continue;
-      const fn = this.guarded(`${file} ${s.kind}`, () =>
-        this.engine.evaluate(arrowToFunction(s.source), { kind: 'expression', name: `${file} ${s.kind}`, asRef: true }),
-      );
-      const ref = fn instanceof JsRef ? fn : undefined;
-      if (s.kind === 'build') view.builds.push({ fn: ref, id: s.id });
-      else view.formats.push({ fn: ref, input: s.detail });
-    }
+    const compile = (label: string, source: string): JsRef | undefined => {
+      const fn = this.guarded(label, () => this.engine.evaluate(arrowToFunction(source), { kind: 'expression', name: label, asRef: true }));
+      return fn instanceof JsRef ? fn : undefined;
+    };
+    for (const s of view.scripts) if (s.kind === 'build') view.builds.push({ fn: compile(`${file} build`, s.source), id: s.id });
+    for (const e of view.evals) if (e.script !== undefined) e.fn = compile(`${file} outputFormat`, e.script);
     this.refreshCanvases();
     this.updateFormats();
   }
@@ -422,7 +436,7 @@ export class App {
     this.ui.clear();
     for (const token of view.subscriptions) this.unsubscribe(token);
     for (const b of view.builds) b.fn?.release();
-    for (const f of view.formats) f.fn?.release();
+    for (const e of view.evals) e.fn?.release();
   }
 
   setInput(name: string, value: JsValue): void {
@@ -618,14 +632,21 @@ export class App {
     for (const op of CANVAS_PATH_OPS) this.engine.defineFunction(canvas, op, record(op, false));
   }
 
-  /** Formats the open view's eval elements that use outputFormat scripts, with their current input. */
+  /**
+   * What the open view's eval elements show, with their current input: an outputFormat script's result,
+   * a value the formatter formats, or the plain value.
+   */
   private updateFormats(): void {
     const view = this.view;
     if (!view) return;
-    this.ui.formats = view.formats.map((f) => {
-      if (!f.fn) return { input: f.input, value: undefined };
-      const value = f.input ? this.getResource(f.input) : undefined;
-      return { input: f.input, value: this.guarded(`${view.file} outputFormat`, () => this.engine.call(f.fn!, [value])) };
+    this.ui.formats = view.evals.map((e) => {
+      const value = e.input ? this.getResource(e.input) : undefined;
+      if (e.script !== undefined) {
+        const result = e.fn ? this.guarded(`${view.file} outputFormat`, () => this.engine.call(e.fn!, [value])) : undefined;
+        return { input: e.input, format: e.format, value: result };
+      }
+      const formatted = e.format && value !== undefined ? this.formatter.format(value, e.format) : undefined;
+      return { input: e.input, format: e.format, value, ...formatted };
     });
   }
 

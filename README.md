@@ -111,10 +111,16 @@ app.dispose();
 - `resources` feeds manifest inputs, `$.get` and `$.subscribe`; `missingResources()` lists paths read without a
   value. `setInput`/`getInput`/`getOutput`/`outputs()` use manifest names. `app.storage` is the localStorage.
 - `openView(template)`, `pressButton(name, event?)`, `closeView()` run template scripts without rendering.
-  `app.ui` keeps what a display would show, for a host that draws it: `formats` (each `outputFormat`
-  script's latest result, in document order), `texts` and `styles` (from `setText` and `setStyle`, by
-  target), `takeCommands()` (`navigate`, `next`, `previous`, ... since the last call) and `canvases` (the
-  drawing calls of each canvas build, with the drawing state).
+  `app.ui` records what the view asks its display to show, without drawing it: `formats` (what each eval
+  shows, in document order: an `outputFormat` script's result, or the input's value and its formatted
+  text), `texts` and `styles` (from `setText` and `setStyle`, by target), `takeCommands()` (`navigate`,
+  `next`, `previous`, ... since the last call) and `canvases` (the drawing calls of each canvas build,
+  with the drawing state).
+- `formats` (option) are the named value formats (`Count_Threedigits`, `Speed_Threedigits`, ...) for evals
+  and `formatValue`, as a `FormatSpec`: per format an input unit and, for metric and imperial, ranges
+  with a limit, a unit and decimals or a duration pattern. No formats are included in this package. `unitSystem`
+  (`metric` or `imperial`) picks the units and sets `/Settings/Unit/UnitsMode`. `Formatter` formats values with them
+  directly.
 - `breakdown(top?)` tells what the app holds now: bytes by kind, function bytes by source, the largest items.
   With `breakdown: true` every checkpoint has one. `gcAfterScripts: true` runs a full GC after every script.
 - `checkpoint(label)` and `memory()` give the figures the command prints. `app.log` has trace/systemEvent
@@ -137,7 +143,8 @@ on the simulated clock, `localStorage`, `evalFile`, `control(target, 'REFRESH')`
 calling script, with disconnects (101, then the watch's own reconnect: 100) and failures (112, 108, 110, 103,
 105). Notifications the app has not enabled are dropped; ones longer than 124 bytes (the watch's MTU 127 − 3)
 are delivered and logged.
-Approximated: `translate` returns its text, `formatValue` the plain value. Recorded in `app.ui` for a display:
+Approximated: `translate` returns its text; `formatValue` with a format it does not know (no `formats`
+given, or one not in them) returns the plain value. Recorded in `app.ui` for a display:
 `setText`, `setStyle`, `navigate`, `next`, `previous`, `first`, `last`, `open`, `close`, `select`, and the canvas
 drawing calls. The other functions of the SuuntoPlus reference (`getStyle`, `playIndication`, ...) are stubs
 that log the call.
@@ -187,8 +194,10 @@ on the watch, so the sandbox is built from what can be observed:
   between callbacks (`--gc-after-callbacks` gives the lower bound), and how the watch's allocator fragments:
   it needs contiguous free space, so a large block can fail while enough memory is free in total.
 - **Not simulated**: rendering (template scripts run, elements are not drawn), more than one BLE connection,
-  the accelerometer, and the exact output of `formatValue` and `translate`. With a real BLE device, the
-  computer's Bluetooth stack stands in for the watch's: MTU, timing and how a device is chosen differ.
+  the accelerometer, `translate`, and the `auto` and `timediff` formats. In named formats, the `!` pattern
+  specifier has no effect and a value beyond the last range uses the last range; whether the watch does
+  the same is not known. With a real BLE device, the computer's Bluetooth stack stands in for the
+  watch's: MTU, timing and how a device is chosen differ.
 - **Assumed for BLE**: a connect keeps searching until a device is found; two search parameters must both
   match; registrations and enabled notifications survive a reconnect; failed reconnect attempts are not shown
   to the app.

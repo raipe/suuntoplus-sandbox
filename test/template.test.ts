@@ -32,7 +32,6 @@ describe('templates', () => {
         ['onActivate', '', ''],
         ['onDeactivate', '', ''],
         ['build', 'canvas', 'cnv'],
-        ['outputFormat', 'Zapp/{zapp_index}/Output/n', ''],
         ['button', 'up onClick', ''],
       ],
     );
@@ -110,10 +109,12 @@ describe('views', () => {
       "<userInput><pushButton><name>down</name><onClick>next('uiViewSet');navigate('#menu', 2, true);setStyle('#t *', 'visibility', 'VISIBLE');setText('#t', 7)</onClick></pushButton></userInput></uiView>";
     const app = await App.load(pkg([], 'return function(){}', {}, { 't.xml': xml }), { resources: { '/A': 3, '/B': 1 } });
     app.openView('t');
-    // Script formats only, in document order; one that does not compile stays in its place.
+    // Every eval, in document order: a script that does not compile shows nothing; a named format
+    // without a spec, the plain value.
     assert.deepEqual(app.ui.formats, [
-      { input: '/A', value: '3 km' },
-      { input: '/B', value: undefined },
+      { input: '/A', format: 'script x => x + " km"', value: '3 km' },
+      { input: '/B', format: 'script x => [1].map(v => v)', value: undefined },
+      { input: '/A', format: 'Count_Threedigits', value: 3 },
     ]);
     app.resources.set('/A', 4);
     app.tick();

@@ -73,5 +73,15 @@ export {
 } from './runtime/ble-web.ts';
 export { runRealtime, systemClock, type Clock, type RealtimeOptions } from './runtime/realtime.ts';
 export { normalizePath, Resources, type ResourceValue } from './runtime/resources.ts';
-export { arrowToFunction, parseXml, templateScripts, type ScriptKind, type TemplateScript, type XmlElement } from './runtime/template.ts';
+export { arrowToFunction, parseXml, templateEvals, templateScripts, type ScriptKind, type TemplateEval, type TemplateScript, type XmlElement } from './runtime/template.ts';
+export {
+  convert,
+  formatPattern,
+  Formatter,
+  type FormatRange,
+  type FormatSpec,
+  type Formatted,
+  type NamedFormat,
+  type UnitSystem,
+} from './runtime/format.ts';
 export { computeBreakdown, KIND_LABELS, type Breakdown, type BreakdownItem, type BreakdownKind } from './runtime/breakdown.ts';

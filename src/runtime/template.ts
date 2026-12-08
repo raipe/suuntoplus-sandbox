@@ -45,15 +45,15 @@ export function parseXml(xml: string): XmlElement {
   return root;
 }
 
-export type ScriptKind = 'onLoad' | 'onActivate' | 'onDeactivate' | 'build' | 'outputFormat' | 'button';
+export type ScriptKind = 'onLoad' | 'onActivate' | 'onDeactivate' | 'build' | 'button';
 
 export interface TemplateScript {
   kind: ScriptKind;
-  /** Program code, or for build/outputFormat the arrow function's source. */
+  /** Program code, or for build the arrow function's source. */
   source: string;
   /** Element the script belongs to, such as "uiView" or "object". */
   element: string;
-  /** build: object type ("canvas"); outputFormat: eval input path; button: "<button name> <event>". */
+  /** build: object type ("canvas"); button: "<button name> <event>". */
   detail?: string;
   /** build: the object's id, for control('#id', 'REFRESH'). */
   id?: string;
@@ -76,10 +76,34 @@ export function templateScripts(xml: string): TemplateScript[] {
         out.push({ kind: c.name as ScriptKind, source, element: el.name });
       } else if (c.name === 'build' && el.name === 'object' && source) {
         out.push({ kind: 'build', source, element: el.name, detail: childText(el, 'type'), id: childText(el, 'id') });
-      } else if (c.name === 'outputFormat' && source.startsWith('script ')) {
-        out.push({ kind: 'outputFormat', source: source.slice(7).trim(), element: el.name, detail: childText(el, 'input') });
       } else if (el.name === 'pushButton' && /^on[A-Z]/.test(c.name) && !NOT_HANDLERS.has(c.name) && source) {
         out.push({ kind: 'button', source, element: el.name, detail: `${childText(el, 'name') ?? '?'} ${c.name}` });
+      }
+      walk(c);
+    }
+  };
+  walk(parseXml(xml));
+  return out;
+}
+
+export interface TemplateEval {
+  /** Input path. */
+  input?: string;
+  /** outputFormat: a named format, "script x => ...", "keyValue ...", ...; absent if none. */
+  format?: string;
+  /** For a "script x => ..." outputFormat: the arrow function's source. */
+  script?: string;
+}
+
+/** Every eval element of a template, in document order. */
+export function templateEvals(xml: string): TemplateEval[] {
+  const out: TemplateEval[] = [];
+  const walk = (el: XmlElement) => {
+    for (const c of el.children) {
+      if (c.name === 'eval') {
+        const format = childText(c, 'outputFormat');
+        const script = format?.startsWith('script ') ? format.slice(7).trim() : undefined;
+        out.push({ input: childText(c, 'input'), format, ...(script !== undefined && { script }) });
       }
       walk(c);
     }

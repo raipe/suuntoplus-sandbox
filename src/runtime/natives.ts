@@ -3,8 +3,9 @@
 // Implemented: $ (get, put, subscribe, unsubscribe), control(target, 'REFRESH'), localStorage (getItem, setItem, getObject,
 // setObject), appConn and enabledZappId (BLE, see ble.ts), evalFile, setTimeout/clearTimeout (plus setInterval/clearInterval, which apps use though
 // the reference does not list them), trace, systemEvent.
-// Approximated: translate (returns its argument), formatValue (returns the value as text).
-// Recorded for a display (see ui.ts), with no other effect: setText, setStyle, navigate, next, previous,
+// Approximated: translate (returns its argument), formatValue with a format the app's spec does not know
+// (returns the value as text).
+// Recorded in app.ui (see ui.ts), with no other effect: setText, setStyle, navigate, next, previous,
 // first, last, open, close, select.
 // Everything else in the SuuntoPlus reference is a stub that records the call and returns undefined, so
 // apps run and the report shows what they needed.
@@ -42,8 +43,10 @@ export interface NativeHost {
   control(target: string, command: string): boolean;
   /** appConn's rules, over the app's peripheral. */
   ble: Ble;
-  /** Where setText, setStyle and the navigation calls are recorded, for a display. */
+  /** Where setText, setStyle and the navigation calls are recorded. */
   ui: UiState;
+  /** A value as a format shows it; undefined if the format is not known. */
+  format(value: JsValue, format: string): string | undefined;
 }
 
 export interface NativeContext {
@@ -181,14 +184,18 @@ export function installNatives(ctx: NativeContext): void {
     dropRefs(args);
   });
 
-  // translate and formatValue return text; approximate them so apps get strings of a realistic size.
+  // translate returns its text, approximately; formatValue uses the app's formats (format.ts), and for a
+  // format they do not know returns the value as text, so apps get strings of a realistic size.
   engine.defineFunction(g, 'translate', (text) => {
     log('approximated', `translate(${describe(text)})`);
     return typeof text === 'string' ? text : String(text);
   });
-  engine.defineFunction(g, 'formatValue', (value, ...rest) => {
-    log('approximated', `formatValue(${[value, ...rest].map(describe).join(', ')})`);
-    dropRefs([value, ...rest]);
+  engine.defineFunction(g, 'formatValue', (...args) => {
+    const [value, format] = args;
+    dropRefs(args);
+    const text = typeof format === 'string' && !(value instanceof JsRef) ? host.format(value, format) : undefined;
+    if (text !== undefined) return text;
+    log('approximated', `formatValue(${args.map(describe).join(', ')})`);
     return typeof value === 'number' ? String(Math.round(value * 100) / 100) : String(value);
   });
 
@@ -200,7 +207,7 @@ export function installNatives(ctx: NativeContext): void {
     }
   });
 
-  // Display calls: recorded in host.ui for a host that draws the view (the sandbox itself has no display).
+  // Display calls: recorded in host.ui; nothing is drawn.
   const text = (v: JsValue) => (typeof v === 'string' ? v : describe(v));
   engine.defineFunction(g, 'setText', (target, value, ...rest) => {
     log('ui', `setText(${[target, value, ...rest].map(describe).join(', ')})`);
