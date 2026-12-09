@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { bleLog, deviceAppLoaded as loaded, deviceAppReady as connected, FakePeripheral, loadDeviceApp, traces } from './helpers.ts';
+import { bleLog, deviceAppLoaded as loaded, deviceAppReady as connected, FakePeripheral, loadDeviceApp, SVC_TEXT, traces } from './helpers.ts';
 
 describe('BLE (appConn)', () => {
   it('connects at once: CONNECT_DONE and CONNECTED arrive after the calling callback', async () => {
@@ -167,5 +167,50 @@ describe('BLE failures and disconnects', () => {
     app.dispose();
     assert.deepEqual(fake.requests.at(-1), { op: 'close' });
     assert.doesNotThrow(() => fake.emit({ charId: -1, eventId: 100 }));
+  });
+});
+
+describe('Simulated peripheral state', () => {
+  it('lists registered characteristics with their notification state and value', async () => {
+    const app = await loaded();
+    assert.equal(app.ble.connected, true);
+    assert.deepEqual(app.ble.characteristics(), []);
+    app.call('onEvent', 1);
+    assert.deepEqual(app.ble.characteristics(), [{ charId: 0, service: SVC_TEXT, characteristic: SVC_TEXT, notifying: false }]);
+    app.call('onEvent', 2);
+    app.ble.notify(0, [7, 8]);
+    assert.deepEqual(app.ble.characteristics(), [
+      { charId: 0, service: SVC_TEXT, characteristic: SVC_TEXT, notifying: true, value: [7, 8] },
+    ]);
+    app.dispose();
+  });
+
+  it('does not list a registration that failed', async () => {
+    const app = await loaded();
+    app.ble.failNext('register');
+    app.call('onEvent', 1);
+    assert.deepEqual(app.ble.characteristics(), []);
+    app.dispose();
+  });
+
+  it('is not connected while the device stays away, and keeps registrations over the reconnect', async () => {
+    const app = await connected();
+    app.ble.disconnect({ stayAway: true });
+    assert.equal(app.ble.connected, false);
+    app.ble.comeBack();
+    assert.equal(app.ble.connected, true);
+    assert.equal(app.ble.characteristics()[0]?.notifying, true);
+    app.dispose();
+  });
+
+  it('starts a new connect with no registrations', async () => {
+    const app = await loadDeviceApp();
+    app.ble.failNext('connect');
+    app.call('onLoad');
+    assert.equal(app.ble.connected, false);
+    app.call('onLoad');
+    assert.equal(app.ble.connected, true);
+    assert.deepEqual(app.ble.characteristics(), []);
+    app.dispose();
   });
 });

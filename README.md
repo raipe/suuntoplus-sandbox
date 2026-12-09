@@ -130,6 +130,8 @@ app.dispose();
   notification (106) if the app has enabled them (`ble.notifying(charId)`), `ble.writes` lists what the app
   wrote, `ble.disconnect({ stayAway })` and `ble.comeBack()` take the device away and back, and
   `ble.failNext(op)` makes the next `connect`, `register`, `enableNotifications`, `read` or `write` fail.
+  `ble.connected` and `ble.characteristics()` (charId, service and characteristic UUIDs, whether notifying,
+  last value) show what the app has connected and registered.
 - `peripheral` (option) puts another device behind `appConn`: anything that implements `Peripheral`
   (requests and events as plain data). `WebBluetoothPeripheral(bluetooth, { services })` is a real device
   through a Web Bluetooth `Bluetooth` (the browser's `navigator.bluetooth`, or one from the webbluetooth

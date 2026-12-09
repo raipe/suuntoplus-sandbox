@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Simulated peripheral state**: `SimulatedPeripheral.connected`, and `characteristics()` lists what the
+  app registered: UUIDs, whether notifications are enabled, and the last value.
 - **Local time**: `/Dev/Time/LocalTime` and `/Dev/Time/LocalTime/Min` (changes once a minute), with the
   time zone from the `utcOffset` option (default UTC).
 - **Real BLE devices**: `--ble-device <name|id|any>` runs a device app against a real device through Web

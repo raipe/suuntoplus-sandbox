@@ -2,24 +2,54 @@
 //
 // A connection goes 111 CONNECT_DONE, 100 CONNECTED; register answers 107, enableNotifications 109,
 // write 104, and read 102 with the characteristic's value (the last bytes notified on it) or 103 if it has
-// none. notify() sends a notification (106), disconnect() and comeBack() a disconnect (101) and its
-// reconnect, and failNext() makes the next request of a kind fail (112, 108, 110, 103, 105). Answers are emitted inside request(); Ble delivers
-// them after the calling script, as the watch does.
+// none. notify() sends notifications (106), disconnect() and comeBack() disconnects (101), and failNext()
+// failures (112, 108, 110, 103, 105). connected and characteristics() show what the app has set up. Answers
+// are emitted inside request(); Ble delivers them after the calling script, as the watch does.
 import { ANSWER, BLE_EVENT, CONNECTION_CHAR_ID, answerCharId, type AnsweredOp, type BleRequest, type Peripheral, type PeripheralHost } from './ble.ts';
+
+/** A characteristic the app registered, as the simulated peripheral sees it. UUIDs are text, big-endian. */
+export interface SimulatedCharacteristic {
+  charId: number;
+  service: string;
+  characteristic: string;
+  /** Whether the app has enabled notifications. */
+  notifying: boolean;
+  /** The last bytes notified, which a read returns. */
+  value?: number[];
+}
 
 export class SimulatedPeripheral implements Peripheral {
   /** Writes the app made, in order. */
   readonly writes: { charId: number; data: number[] }[] = [];
   private host?: PeripheralHost;
-  private connected = false;
+  private linked = false;
   private stayAway = false;
   private waiting = false;
   private readonly failing = new Set<AnsweredOp>();
   private readonly enabled = new Set<number>();
   private readonly values = new Map<number, number[]>();
+  private readonly registered = new Map<number, { service: string; characteristic: string }>();
 
   attach(host: PeripheralHost): void {
     this.host = host;
+  }
+
+  /** Whether the app is connected: from CONNECTED until a disconnect or close. */
+  get connected(): boolean {
+    return this.linked;
+  }
+
+  /**
+   * The characteristics the app registered on this connection, by charId, in the order registered. A new
+   * connect starts with none; registrations survive a reconnect.
+   */
+  characteristics(): SimulatedCharacteristic[] {
+    return [...this.registered].map(([charId, uuids]) => {
+      const value = this.values.get(charId);
+      const c: SimulatedCharacteristic = { charId, ...uuids, notifying: this.enabled.has(charId) };
+      if (value) c.value = [...value];
+      return c;
+    });
   }
 
   /** Whether the app has enabled notifications of `charId`. */
@@ -34,15 +64,15 @@ export class SimulatedPeripheral implements Peripheral {
   notify(charId: number, bytes: ArrayLike<number>): boolean {
     const data = Array.from(bytes, Number);
     this.values.set(charId, data);
-    if (!this.connected || !this.enabled.has(charId)) return false;
+    if (!this.linked || !this.enabled.has(charId)) return false;
     this.emit(charId, BLE_EVENT.NOTIFICATION, data);
     return true;
   }
 
   /** The device goes out of range: 101. It is back at once when the app reconnects, unless `stayAway`. */
   disconnect(options: { stayAway?: boolean } = {}): void {
-    if (!this.connected) return;
-    this.connected = false;
+    if (!this.linked) return;
+    this.linked = false;
     this.stayAway = options.stayAway ?? false;
     this.emit(CONNECTION_CHAR_ID, BLE_EVENT.DISCONNECTED);
   }
@@ -65,11 +95,14 @@ export class SimulatedPeripheral implements Peripheral {
     }
     switch (req.op) {
       case 'connect':
-        this.connected = true;
+        this.registered.clear();
+        this.enabled.clear();
+        this.linked = true;
         this.emit(CONNECTION_CHAR_ID, BLE_EVENT.CONNECT_DONE);
         this.emit(CONNECTION_CHAR_ID, BLE_EVENT.CONNECTED);
         break;
       case 'register':
+        this.registered.set(req.charId, { service: req.service, characteristic: req.characteristic });
         this.emit(req.charId, BLE_EVENT.UUID_REGISTERED);
         break;
       case 'enableNotifications':
@@ -91,14 +124,14 @@ export class SimulatedPeripheral implements Peripheral {
         else this.reconnected();
         break;
       case 'close':
-        this.connected = false;
+        this.linked = false;
         break;
     }
   }
 
   private reconnected(): void {
     this.waiting = false;
-    this.connected = true;
+    this.linked = true;
     this.emit(CONNECTION_CHAR_ID, BLE_EVENT.CONNECTED);
   }
 
