@@ -20,8 +20,9 @@
 //
 // Limits are inclusive and compared with the value's magnitude; a value beyond the last range uses the
 // last range; durations are truncated, numbers rounded.
-// Also: "keyValue 0=Metric!|1=Imperial!" (a trailing "!" is dropped) and token formats "time mm'ss" /
-// "duration mm'ss" (value in seconds).
+// Also: "keyValue 0=Metric!|1=Imperial!" (a trailing "!" is dropped) and token formats on a value in
+// seconds: "time HH:mm" is a time of day (as "?"), "duration mm'ss" a duration. In these, H is the same
+// as h: hours of a 24-hour clock.
 import type { JsValue } from '../engine/engine.ts';
 
 export type UnitSystem = 'metric' | 'imperial';
@@ -214,8 +215,8 @@ export class Formatter {
     if (f.startsWith('keyValue ')) return this.formatKeyValue(value, f.slice(9));
     const token = /^(time|duration)\s+(.+)$/.exec(f);
     if (token && typeof value === 'number' && Number.isFinite(value)) {
-      const pattern = token[2]!.replace(/\\'/g, "'");
-      return { text: formatPattern(value, pattern) };
+      const pattern = token[2]!.replace(/\\'/g, "'").replace(/H/g, 'h');
+      return { text: formatPattern(value, token[1] === 'time' ? `?${pattern}` : pattern) };
     }
     return undefined;
   }

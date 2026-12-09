@@ -73,6 +73,11 @@ describe('formats', () => {
   it('keyValue and time token formats; unknown formats', () => {
     assert.deepEqual(metric.format(1, 'keyValue 0=Metric!|1=Imperial!'), { text: 'Imperial' });
     assert.deepEqual(metric.format(125, "time mm\\'ss"), { text: "02'05" });
+    // 2026-12-10T14:37:00Z: the time of day, not the hours since 1970.
+    assert.deepEqual(metric.format(1796913420, 'time HH:mm'), { text: '14:37' });
+    assert.deepEqual(metric.format(1796913420, 'time hh:mm'), { text: '14:37' });
+    assert.deepEqual(metric.format(7500, 'duration HH:mm'), { text: '02:05' });
+    assert.deepEqual(metric.format(90000, 'duration h:mm'), { text: '25:00' }, 'a duration is not wrapped');
     assert.equal(metric.format(1, 'No_Such'), undefined);
     assert.equal(metric.format('x', 'Test_Count'), undefined);
   });

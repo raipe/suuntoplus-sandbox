@@ -28,6 +28,23 @@ describe('resources', () => {
     app.dispose();
   });
 
+  it('local time: /Dev/Time plus utcOffset, and by the minute', async () => {
+    const app = await load(['evaluate'], 'return function(_e,_){return _[0]+":"+_[1]}', {
+      in: [
+        { name: 'local', source: '/Dev/Time/LocalTime', type: 'subscribe' },
+        { name: 'min', source: '/Dev/Time/LocalTime/Min', type: 'subscribe' },
+      ],
+    }, { startTime: 1798, utcOffset: 7200 });
+    assert.equal(app.getInput('local'), 8998);
+    assert.equal(app.getInput('min'), 8940);
+    app.tick();
+    assert.equal(app.getInput('local'), 8999);
+    assert.equal(app.getInput('min'), 8940, 'same minute');
+    app.tick();
+    assert.equal(app.getInput('min'), 9000, 'next minute');
+    app.dispose();
+  });
+
   it('$.get returns true and passes the value to its callback after the script', async () => {
     const app = await load(['onLoad'], 'return function(){trace("v", $.get("/A/B"));$.get("A/B", function(v){trace("cb", v)});trace("end")}', {}, {
       resources: { '/A/B': 7 },
