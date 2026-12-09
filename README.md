@@ -102,7 +102,8 @@ app.dispose();
 
 - `App.load` takes a path, bytes, or a package from `readFea`. Options: `variant`, `memoryLimit` (app bytes
   above the baseline), `resources` (values or functions of the simulated time), `inputs`, `storage` (over
-  `data.jsn`), `startTime` (for `/Dev/Time`), `canvasSize`.
+  `data.jsn`), `startTime` (for `/Dev/Time`), `utcOffset` (for `/Dev/Time/LocalTime` and
+  `/Dev/Time/LocalTime/Min`), `canvasSize`.
 - `call(callback, eventId?)` runs a callback through the minified dispatcher, only if main.js implements it.
   Work it causes (subscriptions, `$.get` callbacks, events put to `/Zapp/{zapp_index}/Event`) runs after it.
 - `tick(seconds?)` advances the simulated clock to the next whole second: time-dependent resources, BLE events

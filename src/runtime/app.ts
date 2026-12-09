@@ -23,7 +23,8 @@
 //
 // Assumptions: inputs and outputs start as 0 until their resource has a value; the `_` array keeps its
 // identity across calls; a new subscription gets the current value once, then every change;
-// /Dev/Time is UTC seconds. The memory pool resources (/Ui/Script/MemoryPool/*) have no value: apps
+// /Dev/Time is UTC seconds; /Dev/Time/LocalTime is that plus utcOffset, and /Dev/Time/LocalTime/Min the
+// same at the start of its minute (so it changes once a minute). The memory pool resources (/Ui/Script/MemoryPool/*) have no value: apps
 // cannot read them on the watch.
 import { Engine, JsRef, type EngineVariant, type HeapWalk, type JsValue } from '../engine/engine.ts';
 import { CALLBACKS, readFea, type CallbackName, type FeaPackage, type Manifest } from './fea.ts';
@@ -49,6 +50,8 @@ export interface AppOptions {
   resources?: Record<string, ResourceValue>;
   /** UTC time (seconds) at load, for /Dev/Time. Default 2026-06-01T08:00:00Z. */
   startTime?: number;
+  /** Local time's offset from UTC, in seconds (3600 for UTC+1), for /Dev/Time/LocalTime. Default 0. */
+  utcOffset?: number;
   /** Width and height of canvases given to build functions, in pixels. Default 466 (display q). */
   canvasSize?: number;
   /** Add a breakdown by kind (see App.breakdown) to every checkpoint. */
@@ -291,6 +294,9 @@ export class App {
       app.installCanvas();
       const start = app.startTime;
       app.resources.set('/Dev/Time', (t) => start + Math.floor(t / 1000));
+      const localStart = start + (options.utcOffset ?? 0);
+      app.resources.set('/Dev/Time/LocalTime', (t) => localStart + Math.floor(t / 1000));
+      app.resources.set('/Dev/Time/LocalTime/Min', (t) => Math.floor((localStart + Math.floor(t / 1000)) / 60) * 60);
       for (const [path, value] of Object.entries(options.resources ?? {})) app.resources.set(path, value);
       for (const [name, value] of Object.entries(options.inputs ?? {})) app.setInput(name, value);
       for (const d of pkg.manifest.in ?? []) {

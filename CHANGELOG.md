@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Local time**: `/Dev/Time/LocalTime` and `/Dev/Time/LocalTime/Min` (changes once a minute), with the
+  time zone from the `utcOffset` option (default UTC).
 - **Real BLE devices**: `--ble-device <name|id|any>` runs a device app against a real device through Web
   Bluetooth (the optional webbluetooth package in Node), in real time. `--record <file>` saves the session
   as a trace, and `--ble-replay <file>` plays it back on the simulated clock, for repeatable runs on real
@@ -17,7 +19,8 @@
   instead of `unimplemented`, and the command lists them as display calls.
 - **Value formats**: named formats (`Count_Threedigits`, `Speed_Threedigits`, `Duration_Training`, ...) for
   evals and `formatValue`, from a format spec the `formats` option takes (none is included), in metric or
-  imperial (`unitSystem`). Also `keyValue` and `time`/`duration` token formats.
+  imperial (`unitSystem`). Also `keyValue`, and `time` (a time of day, such as `time HH:mm`) and `duration`
+  token formats.
   `app.ui.formats` now covers every eval, not only `outputFormat` scripts.
 
 ## 0.1.0 (2026-12-06)
