@@ -1,0 +1,32 @@
+# How close to the watch
+
+Suunto does not document the watch's JavaScript engine or its memory, and apps cannot read the memory figures
+on the watch, so the sandbox is built from what can be observed:
+
+- **Engine**: Duktape, which the watch's logs name; the version is assumed to be 2.7.0, the latest release.
+  `lowmem` is Duktape's low-memory configuration with 16-bit fields and pointers. Its buffer headers match the
+  watch's to the byte: the watch logs the size of an allocation that fails, and `Uint8Array(1024)` asks for
+  1,036 bytes on both. Other structures are assumed to match too.
+- **Measured here, not on the watch**: bytes the app holds, peaks, the largest block. These are Duktape's
+  requested sizes; the watch's allocator adds its own overhead per block, which is not known.
+- **Not known**: how much heap an app gets (the watch shares it with the firmware's own scripts and other
+  apps; estimates from watch logs and forum tests are around 28-37 KB), whether the firmware runs a GC
+  between callbacks (`--gc-after-callbacks` gives the lower bound), and how the watch's allocator fragments:
+  it needs contiguous free space, so a large block can fail while enough memory is free in total.
+- **Not simulated**: rendering (template scripts run, elements are not drawn), more than one BLE connection,
+  the accelerometer, `translate`, and the `auto` and `timediff` formats. In named formats, the `!` pattern
+  specifier has no effect and a value beyond the last range uses the last range; whether the watch does
+  the same is not known. With a real BLE device, the computer's Bluetooth stack stands in for the
+  watch's: MTU, timing and how a device is chosen differ.
+- **Assumed for BLE**: a connect keeps searching until a device is found; two search parameters must both
+  match; registrations and enabled notifications survive a reconnect; failed reconnect attempts are not shown
+  to the app.
+
+Treat the figures as a close estimate for comparing versions of an app and finding what takes memory, and
+test on a watch before relying on an app.
+
+## Help calibrate
+
+When an app runs out of memory on a watch, the system event log has lines like
+`ERR DUKTAPE : JSalloc:1036`. If you can share such a line with the app (or the sandbox's report for it) and
+the watch model, please open an issue: each one shows how the sandbox's sizes compare with the watch's.

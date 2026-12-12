@@ -1,0 +1,103 @@
+# API
+
+## App
+
+```ts
+import { App } from 'suuntoplus-sandbox';
+
+const app = await App.load('app.fea', {
+  resources: { '/Activity/Current/Speed': 3.2, '/Activity/Move/-1/HeartRate/Current': (ms) => 120 + (ms / 1000) % 20 },
+  memoryLimit: 32 * 1024,
+});
+app.call('onLoad');
+app.call('onExerciseStart');
+app.openView('t');           // template scripts: onLoad, onActivate, canvas builds, outputFormat scripts
+for (let t = 0; t < 60; t++) app.tick(); // one second: resources, evaluate, timers, subscriptions
+app.pressButton('up');       // the view's onClick handler
+app.resources.set('/Activity/Current/Speed', 4.1);
+console.log(app.outputs(), app.checkpoint('steady'), app.memory().callbacks.evaluate);
+app.dispose();
+```
+
+- `App.load` takes a path, bytes, or a package from `readFea`. Options: `variant`, `memoryLimit` (app bytes
+  above the baseline), `resources` (values or functions of the simulated time), `inputs`, `storage` (over
+  `data.jsn`), `startTime` (for `/Dev/Time`), `utcOffset` (for `/Dev/Time/LocalTime` and
+  `/Dev/Time/LocalTime/Min`), `canvasSize`.
+- `call(callback, eventId?)` runs a callback through the minified dispatcher, only if main.js implements it.
+  Work it causes (subscriptions, `$.get` callbacks, events put to `/Zapp/{zapp_index}/Event`) runs after it.
+- `tick(seconds?)` advances the simulated clock to the next whole second: time-dependent resources, BLE events
+  that are due, evaluate, timers that are due. `advance(ms)` moves it within a second (timers and BLE only);
+  `nextTimerDue()` says when the next timer fires.
+- `resources` feeds manifest inputs, `$.get` and `$.subscribe`; `missingResources()` lists paths read without a
+  value. `setInput`/`getInput`/`getOutput`/`outputs()` use manifest names. `app.storage` is the localStorage.
+- `openView(template)`, `pressButton(name, event?)`, `closeView()` run template scripts without rendering.
+  `app.ui` records what the view asks its display to show, without drawing it: `formats` (what each eval
+  shows, in document order: an `outputFormat` script's result, or the input's value and its formatted
+  text), `texts` and `styles` (from `setText` and `setStyle`, by target), `takeCommands()` (`navigate`,
+  `next`, `previous`, ... since the last call) and `canvases` (the drawing calls of each canvas build,
+  with the drawing state).
+- `formats` (option) are the named value formats (`Count_Threedigits`, `Speed_Threedigits`, ...) for evals
+  and `formatValue`, as a `FormatSpec`: per format an input unit and, for metric and imperial, ranges
+  with a limit, a unit and decimals or a duration pattern. No formats are included in this package. `unitSystem`
+  (`metric` or `imperial`) picks the units and sets `/Settings/Unit/UnitsMode`. `Formatter` formats values with them
+  directly.
+- `breakdown(top?)` tells what the app holds now: bytes by kind, function bytes by source, the largest items.
+  With `breakdown: true` every checkpoint has one. `gcAfterScripts: true` runs a full GC after every script.
+- `checkpoint(label)` and `memory()` give the figures the command prints. `app.log` has trace/systemEvent
+  output, script errors and calls to functions that are approximated or not simulated.
+- `ble` is the simulated peripheral behind `appConn` (the default): `ble.notify(charId, bytes)` sends a
+  notification (106) if the app has enabled them (`ble.notifying(charId)`), `ble.writes` lists what the app
+  wrote, `ble.disconnect({ stayAway })` and `ble.comeBack()` take the device away and back, and
+  `ble.failNext(op)` makes the next `connect`, `register`, `enableNotifications`, `read` or `write` fail.
+  `ble.connected` and `ble.characteristics()` (charId, service and characteristic UUIDs, whether notifying,
+  last value) show what the app has connected and registered.
+- `peripheral` (option) puts another device behind `appConn`: anything that implements `Peripheral`
+  (requests and events as plain data). `WebBluetoothPeripheral(bluetooth, { services })` is a real device
+  through a Web Bluetooth `Bluetooth` (the browser's `navigator.bluetooth`, or one from the webbluetooth
+  package in Node); `RecordingPeripheral(inner)` records a session as a trace (`trace()`, `formatTrace`);
+  `ReplayPeripheral(parseTrace(text))` plays one back.
+- `runDefaultScenario(app, { ticks })` is the command's scenario. `runRealtime(app, { seconds, signal })` and
+  `runDefaultScenarioRealtime(app, { ticks, signal })` run in real time, for real devices.
+
+## Watch functions
+
+Simulated: `$` (`get`, `put`, `subscribe`, `unsubscribe`), `setTimeout`/`setInterval` and their clear functions
+on the simulated clock, `localStorage`, `evalFile`, `control(target, 'REFRESH')`, `trace`, `systemEvent`, and
+`appConn` (`connect`, `regUuid`, `enaCharNotf`, `readChar`, `writeChar` with at most 20 bytes), answered after the
+calling script, with disconnects (101, then the watch's own reconnect: 100) and failures (112, 108, 110, 103,
+105). Notifications the app has not enabled are dropped; ones longer than 124 bytes (the watch's MTU 127 − 3)
+are delivered and logged.
+Approximated: `translate` returns its text; `formatValue` with a format it does not know (no `formats`
+given, or one not in them) returns the plain value. Recorded in `app.ui` for a display:
+`setText`, `setStyle`, `navigate`, `next`, `previous`, `first`, `last`, `open`, `close`, `select`, and the canvas
+drawing calls. The other functions of the SuuntoPlus reference (`getStyle`, `playIndication`, ...) are stubs
+that log the call.
+
+## Engine
+
+```ts
+import { Engine } from 'suuntoplus-sandbox';
+
+const engine = await Engine.create({ variant: 'lowmem', heapLimit: 64 * 1024 });
+engine.defineFunction(engine.global, 'trace', (msg) => console.log('trace:', msg));
+const before = engine.stats().live;
+engine.evaluate('var data = new Uint8Array(4000); trace("loaded");');
+engine.gc();
+console.log(engine.stats().live - before); // bytes the script keeps alive
+engine.dispose();
+```
+
+- `evaluate(source, { kind })` compiles a `program`, a `functionBody` (returns the function) or an `expression`.
+- Values cross the boundary as copies: primitives, arrays, plain objects, `Uint8Array`. Functions, and anything
+  requested with `asRef: true`, come back as a `JsRef`; release it when done, it keeps the value alive.
+- `call`, `get`, `set` work on references. `engine.global` is the global object.
+- `defineFunction(target, name, fn)` installs a host function. Host functions can call back into the engine.
+- `stats()` gives live bytes, peak, blocks, allocation counts, the largest request and refused allocations
+  (requested sizes, allocator overhead excluded). `resetPeak()`, `gc()`, `setHeapLimit()`, `layout()`.
+- `heapWalk()` lists every string, object and buffer with its bytes, a description and, for functions and
+  code, the source it was compiled from (the `name` given to `evaluate`).
+
+Variants: `lowmem` (default) is Duktape's low-memory configuration with 16-bit heap pointers and 4-byte
+alignment, the closest known match to the watch (its buffer headers match the watch's to the byte). Its heap
+is one 256 KB arena, which those pointers can address. `default` is Duktape's stock configuration, an upper
+bound. Both are 32-bit builds with 8-byte values.
