@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Outputs start without a value**, as on the watch, instead of 0: `$.get` and `$.subscribe` handlers of an
+  output are not called before the app sets it. Inputs still start at 0.
 - **Simulated peripheral state**: `SimulatedPeripheral.connected`, and `characteristics()` lists what the
   app registered: UUIDs, whether notifications are enabled, and the last value.
 - **Local time**: `/Dev/Time/LocalTime` and `/Dev/Time/LocalTime/Min` (changes once a minute), with the

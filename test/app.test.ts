@@ -140,10 +140,10 @@ describe('App', () => {
     app.dispose();
   });
 
-  it('starts inputs and outputs at 0, and checks names', async () => {
+  it('starts inputs at 0 and outputs without a value, and checks names', async () => {
     const app = await App.load(pkg([], 'return function(){}', { in: [{ name: 'a', source: 'X', type: 'get' }], out: [{ name: 'b' }] }));
     assert.equal(app.getInput('a'), 0);
-    assert.deepEqual(app.outputs(), { b: 0 });
+    assert.deepEqual(app.outputs(), { b: undefined });
     app.setInput('a', { latitude: 1 });
     assert.deepEqual(app.getInput('a'), { latitude: 1 });
     assert.throws(() => app.setInput('nope', 1), /no input named "nope"/);

@@ -278,13 +278,11 @@ export class App {
       };
       installNatives({ engine, storage, files: pkg.files, host, log: (kind, text) => app!.addLog(kind, text) });
 
-      const size = (pkg.manifest.in?.length ?? 0) + (pkg.manifest.out?.length ?? 0);
-      const makeArray = engine.evaluate('(function (n) { var a = []; for (var i = 0; i < n; i++) a.push(0); return a; })', {
-        kind: 'expression',
-        asRef: true,
-      }) as JsRef;
-      const io = engine.call(makeArray, [size], { asRef: true }) as JsRef;
-      makeArray.release();
+      // Outputs start without a value, as on the watch: no handler is called for them before the app sets them.
+      const ioValues = [...(pkg.manifest.in ?? []).map(() => 0), ...(pkg.manifest.out ?? []).map(() => undefined)];
+      const identity = engine.evaluate('(function (a) { return a; })', { kind: 'expression', asRef: true }) as JsRef;
+      const io = engine.call(identity, [ioValues], { asRef: true }) as JsRef;
+      identity.release();
 
       const formatter = new Formatter(options.formats, options.unitSystem);
       app = new App(engine, pkg, storage, io, log, options.startTime ?? DEFAULT_START_TIME, options.peripheral ?? new SimulatedPeripheral(), formatter);

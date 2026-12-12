@@ -58,7 +58,7 @@ describe('views', () => {
       't.xml onActivate: activate 1',
       'subscription: s 5',
       't.xml build: draw 280',
-      't.xml outputFormat: fmt 0',
+      't.xml outputFormat: fmt undefined',
     ]);
 
     app.log.length = 0;

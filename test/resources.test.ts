@@ -87,7 +87,7 @@ describe('resources', () => {
     );
     app.call('onLoad');
     app.tick(2);
-    assert.deepEqual(traces(app), ['n 0', 'n 1', 'n 2']);
+    assert.deepEqual(traces(app), ['n 1', 'n 2']);
     app.dispose();
   });
 
