@@ -71,6 +71,20 @@ describe('command line', () => {
     assert.match(r.stdout, /Outputs: con=1, hr=61/);
   });
 
+  it('replays a real disconnect and reconnect', () => {
+    // The Polar H7's battery was taken out and put back: 101 recorded at 44481 ms, 100 at 62916 ms, then
+    // notifications from 0 bpm on. With the connect at tick 1, they arrive at ticks 46 and 64.
+    const outputs = (ticks: number) => {
+      const r = run(file('hrdevice.dev'), '--ticks', String(ticks), '--ble-replay', file('hr-disconnect-trace.json'));
+      assert.equal(r.status, 0, r.stderr);
+      return /Outputs: (.*)/.exec(r.stdout)?.[1];
+    };
+    assert.equal(outputs(45), 'con=1, hr=50');
+    assert.equal(outputs(46), 'con=0, hr=50');
+    assert.equal(outputs(65), 'con=1, hr=0');
+    assert.equal(outputs(120), 'con=1, hr=52');
+  });
+
   it('refuses a file that is not a trace', () => {
     const r = run(file('hrdevice.dev'), '--ble-replay', fileURLToPath(new URL('../package.json', import.meta.url)));
     assert.equal(r.status, 2);

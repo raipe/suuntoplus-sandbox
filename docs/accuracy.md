@@ -17,9 +17,10 @@ on the watch, so the sandbox is built from what can be observed:
   the accelerometer, `translate`, and the `auto` and `timediff` formats. In named formats, the `!` pattern
   specifier has no effect and a value beyond the last range uses the last range; whether the watch does
   the same is not known. With a real BLE device, the computer's Bluetooth stack stands in for the
-  watch's: MTU, timing and how a device is chosen differ. A real device that goes away (switched off, out of
-  range) is not noticed: its notifications stop, but the app gets no 101 and no reconnect follows, so
-  recorded sessions never contain a disconnect. Disconnects and reconnects are simulated only.
+  watch's: MTU, timing and how a device is chosen differ. With webbluetooth 7.1.1, a real device that goes
+  away (switched off, out of range) is not noticed: its notifications stop, but the app gets no 101 and no
+  reconnect follows, so its recordings never contain a disconnect. A patched webbluetooth-rs, not yet
+  released, reports both; with it, Windows reported the 101 about 10 s after the device went away.
 - **Assumed for BLE**: a connect keeps searching until a device is found; two search parameters must both
   match; registrations and enabled notifications survive a reconnect; failed reconnect attempts are not shown
   to the app.

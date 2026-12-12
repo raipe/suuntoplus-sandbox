@@ -114,7 +114,9 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
    disconnect ever reached the app, not even with the strap paired and Windows showing the disconnect and
    the reconnect; no notifications came after the reconnect either. The strap's first notification also
    arrived before `startNotifications` resolved, and appConn dropped it; such notifications are now held
-   until 109.
+   until 109. With webbluetooth-rs patched (see Decisions), the battery test worked: 101 about 10 s after
+   the last notification, 100 when the battery went back in, notifications again (now the
+   `hr-disconnect-trace.json` fixture).
 
 ## Decisions
 
@@ -149,9 +151,12 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
   work (Polar H7, 2026-12-08). Remote disconnects are never reported (2026-12-12): 7.1.1 fires
   `gattserverdisconnected` only from `gatt.disconnect()` and never subscribes to the native
   `AdapterEmitter.addDisconnect`, so `gatt.connected` stays true after the device is gone. The reconnect
-  path in `ble-web.ts` has therefore never run against a real device. To be reported upstream
-  (thegecko/webbluetooth-rs). Subscribing to the package's own emitter in a local patch did not help: its
-  disconnect callback never ran on Windows, so the native side does not report it either.
+  path in `ble-web.ts` had therefore never run against a real device. Subscribing alone did not help on
+  Windows: the native `adapter()` makes a new btleplug Manager and Adapter on every call, and btleplug sends
+  a peripheral's events only to the Adapter it came from, so the watched one never saw the disconnect. A
+  patch that does both (one Adapter per process, and the subscription restored in `gatt.connect()`) made
+  disconnects and reconnects work with the H7 (2026-12-12); to be offered upstream (thegecko/webbluetooth-rs).
+  Until a release has it, real disconnects need the patched package.
 
 ## Measurements so far
 
