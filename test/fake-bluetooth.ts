@@ -26,6 +26,10 @@ class FakeCharacteristic implements CharacteristicLike {
   async startNotifications(): Promise<unknown> {
     if (this.bt.failNotifications) throw new Error('notifications failed');
     this.notifying = true;
+    if (this.bt.notifyOnStart) {
+      this.value = view(this.bt.notifyOnStart);
+      for (const l of this.listeners) l();
+    }
     return this;
   }
   addEventListener(_type: 'characteristicvaluechanged', l: Listener): void {
@@ -96,6 +100,8 @@ export class FakeBluetooth implements BluetoothLike {
   failRead = false;
   failWrite = false;
   failNotifications = false;
+  /** Bytes the device notifies while startNotifications is still pending, as a real device can. */
+  notifyOnStart: number[] | undefined;
   /** requestDevice or gatt.connect wait until release() is called. */
   holdRequest = false;
   holdConnect = false;

@@ -12,6 +12,10 @@
 // retryMs); 112 means a device was found but did not connect. After a disconnect (101) the reconnect is
 // retried until it works, then characteristics are looked up again and notifications that were on are
 // restarted, and the app gets 100 only. Requests are carried out one at a time, in order.
+//
+// A device may notify before startNotifications resolves. Notifications that arrive while notifications
+// are being enabled or restored are held and passed on after the answer (109, 110 or 100), so the app
+// never gets a notification before it knows notifications are on.
 import type { FeaPackage } from './fea.ts';
 import { ANSWER, BASE_TAIL, BLE_EVENT, CONNECTION_CHAR_ID, uuidText, type AnsweredOp, type BleEvent, type BleRequest, type Peripheral, type PeripheralHost } from './ble.ts';
 
@@ -118,6 +122,8 @@ export class WebBluetoothPeripheral implements Peripheral {
   private readonly notifying = new Set<number>();
   /** Characteristic objects that already have our listener. */
   private readonly listening = new WeakSet<CharacteristicLike>();
+  /** Notifications held while notifications are being enabled or restored; undefined when not holding. */
+  private held: BleEvent[] | undefined;
   private queue: Promise<void> = Promise.resolve();
   private closed = false;
 
@@ -157,14 +163,16 @@ export class WebBluetoothPeripheral implements Peripheral {
       case 'connect':
         return this.connect(req.search);
       case 'reconnect':
-        return this.reconnect();
+        return this.holdingNotifications(() => this.reconnect());
       case 'register':
         return this.register(req.charId, req.service.toLowerCase(), req.characteristic.toLowerCase());
       case 'enableNotifications':
-        return this.onCharacteristic(req.op, req.charId, async (ch) => {
-          await this.startNotifications(req.charId, ch);
-          this.notifying.add(req.charId);
-        });
+        return this.holdingNotifications(() =>
+          this.onCharacteristic(req.op, req.charId, async (ch) => {
+            await this.startNotifications(req.charId, ch);
+            this.notifying.add(req.charId);
+          }),
+        );
       case 'read':
         return this.onCharacteristic(req.op, req.charId, async (ch) => bytesOf(await ch.readValue()));
       case 'write':
@@ -239,10 +247,25 @@ export class WebBluetoothPeripheral implements Peripheral {
     if (!this.listening.has(ch)) {
       this.listening.add(ch);
       ch.addEventListener('characteristicvaluechanged', () => {
-        if (ch.value && this.chars.get(charId)?.ch === ch) this.emit(charId, BLE_EVENT.NOTIFICATION, bytesOf(ch.value));
+        if (!ch.value || this.chars.get(charId)?.ch !== ch) return;
+        const e: BleEvent = { charId, eventId: BLE_EVENT.NOTIFICATION, data: bytesOf(ch.value) };
+        if (this.held) this.held.push(e);
+        else this.emit(e.charId, e.eventId, e.data);
       });
     }
     await ch.startNotifications();
+  }
+
+  /** Runs `action`, holding notifications that arrive meanwhile, then passes them on in order. */
+  private async holdingNotifications(action: () => Promise<void>): Promise<void> {
+    this.held = [];
+    try {
+      await action();
+    } finally {
+      const held = this.held;
+      this.held = undefined;
+      for (const e of held) this.emit(e.charId, e.eventId, e.data);
+    }
   }
 
   private onDisconnected(): void {

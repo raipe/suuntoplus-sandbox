@@ -153,6 +153,32 @@ describe('Web Bluetooth peripheral', () => {
     assert.deepEqual(s.events.at(-1), { charId: 0, eventId: 106, data: [0, 90] });
   });
 
+  it('holds a notification that arrives before notifications are confirmed until after 109', async () => {
+    const s = setup();
+    s.bt.notifyOnStart = [6, 60];
+    s.p.request(CONNECT);
+    s.p.request({ op: 'register', charId: 0, service: HR, characteristic: HR_MEASUREMENT });
+    s.p.request({ op: 'enableNotifications', charId: 0 });
+    await settle();
+    assert.deepEqual(s.events.slice(3), [
+      { charId: 0, eventId: 109 },
+      { charId: 0, eventId: 106, data: [6, 60] },
+    ]);
+  });
+
+  it('holds a notification that arrives while reconnecting until after 100', async () => {
+    const s = await notifying();
+    s.bt.dropConnection();
+    s.bt.notifyOnStart = [6, 61];
+    s.p.request({ op: 'reconnect' });
+    await settle();
+    assert.deepEqual(s.events, [
+      { charId: -1, eventId: 101 },
+      { charId: -1, eventId: 100 },
+      { charId: 0, eventId: 106, data: [6, 61] },
+    ]);
+  });
+
   it('delivers each notification once when the app enables them again', async () => {
     const s = await notifying();
     s.p.request({ op: 'enableNotifications', charId: 0 });
