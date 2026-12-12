@@ -12,7 +12,16 @@ import type { JsValue } from '../engine/engine.ts';
 
 export type UiCommandKind = 'navigate' | 'next' | 'previous' | 'first' | 'last' | 'open' | 'close' | 'select';
 
-export const UI_COMMANDS: readonly UiCommandKind[] = ['navigate', 'next', 'previous', 'first', 'last', 'open', 'close', 'select'];
+export const UI_COMMANDS: readonly UiCommandKind[] = [
+  'navigate',
+  'next',
+  'previous',
+  'first',
+  'last',
+  'open',
+  'close',
+  'select',
+];
 
 export interface UiCommand {
   kind: UiCommandKind;

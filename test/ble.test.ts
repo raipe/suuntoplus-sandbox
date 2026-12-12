@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { bleLog, deviceAppLoaded as loaded, deviceAppReady as connected, FakePeripheral, loadDeviceApp, SVC_TEXT, traces } from './helpers.ts';
+import {
+  bleLog,
+  deviceAppLoaded as loaded,
+  deviceAppReady as connected,
+  FakePeripheral,
+  loadDeviceApp,
+  SVC_TEXT,
+  traces,
+} from './helpers.ts';
 
 describe('BLE (appConn)', () => {
   it('connects at once: CONNECT_DONE and CONNECTED arrive after the calling callback', async () => {
@@ -176,7 +184,9 @@ describe('Simulated peripheral state', () => {
     assert.equal(app.ble.connected, true);
     assert.deepEqual(app.ble.characteristics(), []);
     app.call('onEvent', 1);
-    assert.deepEqual(app.ble.characteristics(), [{ charId: 0, service: SVC_TEXT, characteristic: SVC_TEXT, notifying: false }]);
+    assert.deepEqual(app.ble.characteristics(), [
+      { charId: 0, service: SVC_TEXT, characteristic: SVC_TEXT, notifying: false },
+    ]);
     app.call('onEvent', 2);
     app.ble.notify(0, [7, 8]);
     assert.deepEqual(app.ble.characteristics(), [

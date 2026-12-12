@@ -24,8 +24,8 @@
 // Assumptions: inputs and outputs start as 0 until their resource has a value; the `_` array keeps its
 // identity across calls; a new subscription gets the current value once, then every change;
 // /Dev/Time is UTC seconds; /Dev/Time/LocalTime is that plus utcOffset, and /Dev/Time/LocalTime/Min the
-// same at the start of its minute (so it changes once a minute). The memory pool resources (/Ui/Script/MemoryPool/*) have no value: apps
-// cannot read them on the watch.
+// same at the start of its minute (so it changes once a minute). The memory pool resources
+// (/Ui/Script/MemoryPool/*) have no value: apps cannot read them on the watch.
 import { Engine, JsRef, type EngineVariant, type HeapWalk, type JsValue, type MemoryStats } from '../engine/engine.ts';
 import { CALLBACKS, readFea, type CallbackName, type FeaPackage, type Manifest } from './fea.ts';
 import { describe, installNatives, type LogEntry, type LogKind, type NativeHost } from './natives.ts';
@@ -222,7 +222,16 @@ export class App {
   private breakdownAtCheckpoints = false;
   private gcAfterScripts = false;
 
-  private constructor(engine: Engine, pkg: FeaPackage, storage: AppStorage, io: JsRef, log: LogEntry[], startTime: number, peripheral: Peripheral, formatter: Formatter) {
+  private constructor(
+    engine: Engine,
+    pkg: FeaPackage,
+    storage: AppStorage,
+    io: JsRef,
+    log: LogEntry[],
+    startTime: number,
+    peripheral: Peripheral,
+    formatter: Formatter,
+  ) {
     this.engine = engine;
     this.package = pkg;
     this.manifest = pkg.manifest;
@@ -290,7 +299,9 @@ export class App {
       identity.release();
 
       const formatter = new Formatter(options.formats, options.unitSystem);
-      app = new App(engine, pkg, storage, io, log, options.startTime ?? DEFAULT_START_TIME, options.peripheral ?? new SimulatedPeripheral(), formatter);
+      const startTime = options.startTime ?? DEFAULT_START_TIME;
+      const peripheral = options.peripheral ?? new SimulatedPeripheral();
+      app = new App(engine, pkg, storage, io, log, startTime, peripheral, formatter);
       app.canvasSize = options.canvasSize ?? 466;
       app.resources.set('/Settings/Unit/UnitsMode', formatter.unitSystem === 'imperial' ? 1 : 0);
       app.canvas = engine.evaluate(CANVAS_CONTEXT, { kind: 'expression', name: 'canvas', asRef: true }) as JsRef;
@@ -338,7 +349,9 @@ export class App {
 
   /** The simulated peripheral behind appConn: notify on it, and see what the app wrote. */
   get ble(): SimulatedPeripheral {
-    if (!(this.peripheral instanceof SimulatedPeripheral)) throw new Error('App.ble is the simulated peripheral; this app was loaded with another');
+    if (!(this.peripheral instanceof SimulatedPeripheral)) {
+      throw new Error('App.ble is the simulated peripheral; this app was loaded with another');
+    }
     return this.peripheral;
   }
 
@@ -355,7 +368,9 @@ export class App {
   call(callback: CallbackName, eventId?: number): JsValue {
     if (!this.has(callback)) return undefined;
     try {
-      return this.runScript(callback, () => this.engine.call(this.dispatcher!, [CALLBACKS[callback], this.io, eventId]));
+      return this.runScript(callback, () =>
+        this.engine.call(this.dispatcher!, [CALLBACKS[callback], this.io, eventId]),
+      );
     } finally {
       this.afterScript();
     }
@@ -412,17 +427,27 @@ export class App {
     const bytes = this.package.files.get(file);
     if (!bytes) throw new Error(`no template ${file} in the package`);
     const xml = new TextDecoder().decode(bytes);
-    const view: View = { file, scripts: templateScripts(xml), builds: [], evals: templateEvals(xml), subscriptions: new Set() };
+    const view: View = {
+      file,
+      scripts: templateScripts(xml),
+      builds: [],
+      evals: templateEvals(xml),
+      subscriptions: new Set(),
+    };
     this.view = view;
     this.ui.clear();
     for (const kind of ['onLoad', 'onActivate'] as const) {
       for (const s of view.scripts) if (s.kind === kind) this.runViewProgram(`${file} ${kind}`, s.source);
     }
     const compile = (label: string, source: string): JsRef | undefined => {
-      const fn = this.guarded(label, () => this.engine.evaluate(arrowToFunction(source), { kind: 'expression', name: label, asRef: true }));
+      const fn = this.guarded(label, () =>
+        this.engine.evaluate(arrowToFunction(source), { kind: 'expression', name: label, asRef: true }),
+      );
       return fn instanceof JsRef ? fn : undefined;
     };
-    for (const s of view.scripts) if (s.kind === 'build') view.builds.push({ fn: compile(`${file} build`, s.source), id: s.id });
+    for (const s of view.scripts) {
+      if (s.kind === 'build') view.builds.push({ fn: compile(`${file} build`, s.source), id: s.id });
+    }
     for (const e of view.evals) if (e.script !== undefined) e.fn = compile(`${file} outputFormat`, e.script);
     this.refreshCanvases();
     this.updateFormats();
@@ -439,7 +464,9 @@ export class App {
   closeView(): void {
     const view = this.view;
     if (!view) return;
-    for (const s of view.scripts) if (s.kind === 'onDeactivate') this.runViewProgram(`${view.file} onDeactivate`, s.source);
+    for (const s of view.scripts) {
+      if (s.kind === 'onDeactivate') this.runViewProgram(`${view.file} onDeactivate`, s.source);
+    }
     this.view = undefined;
     this.ui.clear();
     for (const token of view.subscriptions) this.unsubscribe(token);
@@ -565,7 +592,9 @@ export class App {
     if (this.view && this.running?.startsWith(this.view.file)) this.view.subscriptions.add(token);
     const value = this.getResource(p);
     if (value !== undefined) this.delivered.set(p, key(value));
-    if (fn && value !== undefined) this.enqueue({ kind: 'script', label: 'subscription', fn, args: [value], release: false });
+    if (fn && value !== undefined) {
+      this.enqueue({ kind: 'script', label: 'subscription', fn, args: [value], release: false });
+    }
     return token;
   }
 
@@ -655,7 +684,8 @@ export class App {
     this.ui.formats = view.evals.map((e) => {
       const value = e.input ? this.getResource(e.input) : undefined;
       if (e.script !== undefined) {
-        const result = e.fn ? this.guarded(`${view.file} outputFormat`, () => this.engine.call(e.fn!, [value])) : undefined;
+        const fn = e.fn;
+        const result = fn ? this.guarded(`${view.file} outputFormat`, () => this.engine.call(fn, [value])) : undefined;
         return { input: e.input, format: e.format, value: result };
       }
       const formatted = e.format && value !== undefined ? this.formatter.format(value, e.format) : undefined;
@@ -700,7 +730,9 @@ export class App {
     for (const name of this.inputSources.get(path) ?? []) if (value !== undefined) this.setInput(name, value);
     if (value === undefined) return; // no content: handlers are not called
     for (const s of this.subscriptions.values()) {
-      if (s.path === path && s.fn) this.enqueue({ kind: 'script', label: 'subscription', fn: s.fn, args: [value], release: false });
+      if (s.path === path && s.fn) {
+        this.enqueue({ kind: 'script', label: 'subscription', fn: s.fn, args: [value], release: false });
+      }
     }
   }
 
@@ -717,12 +749,16 @@ export class App {
       const k = key(value);
       if (this.delivered.get(s.path) === k) continue;
       this.delivered.set(s.path, k);
-      if (value !== undefined) this.enqueue({ kind: 'script', label: 'subscription', fn: s.fn, args: [value], release: false });
+      if (value !== undefined) {
+        this.enqueue({ kind: 'script', label: 'subscription', fn: s.fn, args: [value], release: false });
+      }
     }
   }
 
   private queueDueTimers(): void {
-    const due = [...this.timers.values()].filter((t) => t.due <= this.timeMs).sort((a, b) => a.due - b.due || a.id - b.id);
+    const due = [...this.timers.values()]
+      .filter((t) => t.due <= this.timeMs)
+      .sort((a, b) => a.due - b.due || a.id - b.id);
     for (const t of due) {
       let fires = 1;
       if (t.repeat) {
@@ -745,7 +781,10 @@ export class App {
     try {
       for (let n = 0; this.queue.length > 0; n++) {
         if (n === MAX_TASKS_PER_FLUSH) {
-          this.addLog('error', `more than ${MAX_TASKS_PER_FLUSH} queued events in a row; dropping the rest (an event loop?)`);
+          this.addLog(
+            'error',
+            `more than ${MAX_TASKS_PER_FLUSH} queued events in a row; dropping the rest (an event loop?)`,
+          );
           this.queue.length = 0;
           break;
         }
@@ -753,7 +792,9 @@ export class App {
         try {
           if (task.kind === 'callback') {
             if (this.has(task.callback)) {
-              this.runScript(task.callback, () => this.engine.call(this.dispatcher!, [CALLBACKS[task.callback], this.io, task.eventId]));
+              this.runScript(task.callback, () =>
+                this.engine.call(this.dispatcher!, [CALLBACKS[task.callback], this.io, task.eventId]),
+              );
             }
           } else {
             this.runScript(task.label, () => this.engine.call(task.fn, task.args));
@@ -774,7 +815,14 @@ export class App {
   private runScript<T>(label: string, run: () => T): T {
     this.absorbPeak();
     const before = this.engine.stats();
-    const stats = (this.callbackStats[label] ??= { calls: 0, errors: 0, maxPeak: 0, maxLargestRequest: 0, maxLargestEngineRequest: 0, maxAllocations: 0 });
+    const stats = (this.callbackStats[label] ??= {
+      calls: 0,
+      errors: 0,
+      maxPeak: 0,
+      maxLargestRequest: 0,
+      maxLargestEngineRequest: 0,
+      maxAllocations: 0,
+    });
     stats.calls++;
     const outer = this.running;
     this.running = label;

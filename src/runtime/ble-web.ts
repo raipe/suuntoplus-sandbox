@@ -17,7 +17,18 @@
 // are being enabled or restored are held and passed on after the answer (109, 110 or 100), so the app
 // never gets a notification before it knows notifications are on.
 import type { FeaPackage } from './fea.ts';
-import { ANSWER, BASE_TAIL, BLE_EVENT, CONNECTION_CHAR_ID, uuidText, type AnsweredOp, type BleEvent, type BleRequest, type Peripheral, type PeripheralHost } from './ble.ts';
+import {
+  ANSWER,
+  BASE_TAIL,
+  BLE_EVENT,
+  CONNECTION_CHAR_ID,
+  uuidText,
+  type AnsweredOp,
+  type BleEvent,
+  type BleRequest,
+  type Peripheral,
+  type PeripheralHost,
+} from './ble.ts';
 
 // Minimal structural types: the DOM lib has no Web Bluetooth types.
 export interface BluetoothFilterLike {
@@ -63,7 +74,9 @@ export function searchFilter(search: number[][]): BluetoothFilterLike {
     } else if (type === 9) {
       f.name = String.fromCharCode(...bytes);
     } else if (type === 255 && bytes.length >= 2) {
-      const entry: { companyIdentifier: number; dataPrefix?: Uint8Array } = { companyIdentifier: bytes[0]! | (bytes[1]! << 8) };
+      const entry: { companyIdentifier: number; dataPrefix?: Uint8Array } = {
+        companyIdentifier: bytes[0]! | (bytes[1]! << 8),
+      };
       if (bytes.length > 2) entry.dataPrefix = Uint8Array.from(bytes.slice(2));
       (f.manufacturerData ??= []).push(entry);
     }
@@ -181,7 +194,11 @@ export class WebBluetoothPeripheral implements Peripheral {
   }
 
   /** Runs `action` on charId's characteristic: op's done event (with the bytes it returns), or failed. */
-  private async onCharacteristic(op: AnsweredOp, charId: number, action: (ch: CharacteristicLike) => Promise<number[] | void>): Promise<void> {
+  private async onCharacteristic(
+    op: AnsweredOp,
+    charId: number,
+    action: (ch: CharacteristicLike) => Promise<number[] | void>,
+  ): Promise<void> {
     try {
       const ch = this.chars.get(charId)?.ch;
       if (!ch) throw new Error('not registered');

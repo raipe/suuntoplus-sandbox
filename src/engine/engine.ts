@@ -341,7 +341,10 @@ export class Engine {
     this.check();
     const ptr = this.m._engine_heap_walk();
     try {
-      const raw = JSON.parse(this.m.UTF8ToString(ptr)) as { live: number; items: [number, number, number, string, string?][] };
+      const raw = JSON.parse(this.m.UTF8ToString(ptr)) as {
+        live: number;
+        items: [number, number, number, string, string?][];
+      };
       return {
         live: raw.live,
         items: raw.items.map(([k, bytes, id, description, source]) =>

@@ -3,7 +3,17 @@
 // RecordingPeripheral wraps a peripheral (normally a real device) and records every request it passes on
 // and every event the device sends, in order, with `t` in ms since the connect request. close is not
 // recorded. ReplayPeripheral plays a trace back (see below).
-import { ANSWER, BLE_EVENT, CONNECTION_CHAR_ID, answerCharId, type AnsweredOp, type BleEvent, type BleRequest, type Peripheral, type PeripheralHost } from './ble.ts';
+import {
+  ANSWER,
+  BLE_EVENT,
+  CONNECTION_CHAR_ID,
+  answerCharId,
+  type AnsweredOp,
+  type BleEvent,
+  type BleRequest,
+  type Peripheral,
+  type PeripheralHost,
+} from './ble.ts';
 import { SimulatedPeripheral } from './ble-simulated.ts';
 
 export type TraceEntry = { t: number; request: BleRequest } | { t: number; event: BleEvent };
@@ -94,7 +104,12 @@ export class RecordingPeripheral implements Peripheral {
 
   /** The trace so far. */
   trace(): BleTrace {
-    const t: BleTrace = { format: 'suuntoplus-ble-trace', version: 1, recorded: this.recorded, entries: [...this.entries] };
+    const t: BleTrace = {
+      format: 'suuntoplus-ble-trace',
+      version: 1,
+      recorded: this.recorded,
+      entries: [...this.entries],
+    };
     if (this.app !== undefined) t.app = this.app;
     if (this.device) t.device = this.device;
     return t;
@@ -130,8 +145,15 @@ export class ReplayPeripheral implements Peripheral {
     const entries = trace.entries;
     const answering = new Set<number>();
     /** The first unclaimed event after index `after` with `charId` and one of `ids`, now claimed. */
-    const claim = (after: number, charId: number, ids: readonly number[]): { at: number; event: BleEvent } | undefined => {
-      const at = entries.findIndex((e, k) => k > after && !answering.has(k) && 'event' in e && e.event.charId === charId && ids.includes(e.event.eventId));
+    const claim = (
+      after: number,
+      charId: number,
+      ids: readonly number[],
+    ): { at: number; event: BleEvent } | undefined => {
+      const at = entries.findIndex(
+        (e, k) =>
+          k > after && !answering.has(k) && 'event' in e && e.event.charId === charId && ids.includes(e.event.eventId),
+      );
       if (at < 0) return undefined;
       answering.add(at);
       return { at, event: (entries[at] as { event: BleEvent }).event };
@@ -144,7 +166,9 @@ export class ReplayPeripheral implements Peripheral {
         const { done, failed } = ANSWER[req.op as AnsweredOp];
         const answer = claim(i, answerCharId(req), [done, failed]);
         if (answer) answers.push(answer.event);
-        const connected = answer?.event.eventId === BLE_EVENT.CONNECT_DONE && claim(answer.at, CONNECTION_CHAR_ID, [BLE_EVENT.CONNECTED]);
+        const connected =
+          answer?.event.eventId === BLE_EVENT.CONNECT_DONE &&
+          claim(answer.at, CONNECTION_CHAR_ID, [BLE_EVENT.CONNECTED]);
         if (connected) answers.push(connected.event);
       }
       this.requests.push({ req, answers, used: false });
@@ -173,7 +197,10 @@ export class ReplayPeripheral implements Peripheral {
     }
     match.used = true;
     if (req.op === 'write' && match.req.op === 'write' && req.data.join() !== match.req.data.join()) {
-      this.host!.log(`write on ${ch} differs from the trace ([${req.data.join(',')}], recorded [${match.req.data.join(',')}]); answered as simulated`);
+      this.host!.log(
+        `write on ${ch} differs from the trace ([${req.data.join(',')}], ` +
+          `recorded [${match.req.data.join(',')}]); answered as simulated`,
+      );
       this.fallback.request(req);
       return;
     }

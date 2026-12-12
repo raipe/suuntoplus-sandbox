@@ -1,9 +1,24 @@
-import { App, CALLBACKS, type BleEvent, type BleRequest, type CallbackName, type FeaPackage, type Manifest, type Peripheral, type PeripheralHost } from '../src/index.ts';
+import {
+  App,
+  CALLBACKS,
+  type BleEvent,
+  type BleRequest,
+  type CallbackName,
+  type FeaPackage,
+  type Manifest,
+  type Peripheral,
+  type PeripheralHost,
+} from '../src/index.ts';
 
 const encoder = new TextEncoder();
 
 /** A package from a minified-style dispatcher body, for targeted tests. */
-export function pkg(callbacks: CallbackName[], body: string, manifest: Partial<Manifest> = {}, files: Record<string, string> = {}): FeaPackage {
+export function pkg(
+  callbacks: CallbackName[],
+  body: string,
+  manifest: Partial<Manifest> = {},
+  files: Record<string, string> = {},
+): FeaPackage {
   const mask = callbacks.reduce((m, c) => m | CALLBACKS[c], 0);
   const mainJs = encoder.encode(`// ${mask}\n${body}`);
   const all = new Map(Object.entries(files).map(([k, v]) => [k, encoder.encode(v)]));

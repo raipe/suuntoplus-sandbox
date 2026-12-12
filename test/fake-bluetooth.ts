@@ -1,5 +1,11 @@
 // A Web Bluetooth stand-in for tests: one device with the services and characteristics it is given.
-import type { BluetoothDeviceLike, BluetoothFilterLike, BluetoothLike, CharacteristicLike, GattServerLike } from '../src/index.ts';
+import type {
+  BluetoothDeviceLike,
+  BluetoothFilterLike,
+  BluetoothLike,
+  CharacteristicLike,
+  GattServerLike,
+} from '../src/index.ts';
 
 type Listener = () => void;
 

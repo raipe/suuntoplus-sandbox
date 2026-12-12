@@ -7,12 +7,16 @@ const traces = (app: App) => app.log.filter((e) => e.kind === 'trace').map((e) =
 
 // The build's form of: <uiView onLoad="..." onActivate="..." onDeactivate="..."> with a canvas, an eval
 // element with a script outputFormat, and a button.
-const TEMPLATE = `<?xml version="1.0"?><uiView><onLoad>var opened=0;function draw(ctx){trace('draw',ctx.width);}</onLoad>
+const TEMPLATE = `<?xml version="1.0"?><uiView>
+<onLoad>var opened=0;function draw(ctx){trace('draw',ctx.width);}</onLoad>
 <onActivate>opened++;trace('activate',opened);$.subscribe('/S',function(v){trace('s',v)});</onActivate>
 <onDeactivate>trace('deactivate');</onDeactivate>
 <div><object><id>cnv</id><type>canvas</type><build>ctx =&gt; draw(ctx)</build></object>
-<eval><input>Zapp/{zapp_index}/Output/n</input><outputFormat>script x =&gt; (trace('fmt',x), x &lt; 0 ? '-' : 'ok')</outputFormat></eval></div>
-<userInput><pushButton><name>up</name><onClick>$.put('/Zapp/{zapp_index}/Event',1,null,'int32');control('#cnv','REFRESH');</onClick></pushButton></userInput></uiView>`;
+<eval><input>Zapp/{zapp_index}/Output/n</input>
+<outputFormat>script x =&gt; (trace('fmt',x), x &lt; 0 ? '-' : 'ok')</outputFormat></eval></div>
+<userInput><pushButton><name>up</name>
+<onClick>$.put('/Zapp/{zapp_index}/Event',1,null,'int32');control('#cnv','REFRESH');</onClick></pushButton>
+</userInput></uiView>`;
 
 describe('templates', () => {
   it('parses the build XML, decoding entities', () => {
@@ -49,7 +53,12 @@ describe('templates', () => {
 describe('views', () => {
   it('runs the view scripts, button handlers and outputFormat scripts', async () => {
     const app = await App.load(
-      pkg(['evaluate', 'onEvent'], 'var n=0;return function(_e,_,_d){if(_e==1)_[0]=++n;else trace("event",_d)}', { out: [{ name: 'n' }] }, { 't.xml': TEMPLATE }),
+      pkg(
+        ['evaluate', 'onEvent'],
+        'var n=0;return function(_e,_,_d){if(_e==1)_[0]=++n;else trace("event",_d)}',
+        { out: [{ name: 'n' }] },
+        { 't.xml': TEMPLATE },
+      ),
       { resources: { '/S': 5 }, canvasSize: 280 },
     );
     app.openView('t');
@@ -81,7 +90,9 @@ describe('views', () => {
   });
 
   it('logs and counts view script errors without throwing', async () => {
-    const app = await App.load(pkg([], 'return function(){}', {}, { 't.xml': '<uiView><onActivate>null.x</onActivate></uiView>' }));
+    const app = await App.load(
+      pkg([], 'return function(){}', {}, { 't.xml': '<uiView><onActivate>null.x</onActivate></uiView>' }),
+    );
     app.openView('t');
     assert.equal(app.memory().callbacks['t.xml onActivate']?.errors, 1);
     assert.equal(app.log[0]?.kind, 'error');
@@ -90,7 +101,9 @@ describe('views', () => {
   });
 
   it('reports build and outputFormat scripts in an unsupported form as errors', async () => {
-    const xml = '<uiView><object><type>canvas</type><build>(c) =&gt; 1</build></object><eval><input>/X</input><outputFormat>script x =&gt; [1].map(v =&gt; v)</outputFormat></eval></uiView>';
+    const xml =
+      '<uiView><object><type>canvas</type><build>(c) =&gt; 1</build></object>' +
+      '<eval><input>/X</input><outputFormat>script x =&gt; [1].map(v =&gt; v)</outputFormat></eval></uiView>';
     const app = await App.load(pkg([], 'return function(){}', {}, { 't.xml': xml }), { resources: { '/X': 1 } });
     app.openView('t');
     const errors = app.log.filter((e) => e.kind === 'error');
@@ -106,8 +119,11 @@ describe('views', () => {
       '<uiView><eval><input>/A</input><outputFormat>script x =&gt; x + " km"</outputFormat></eval>' +
       '<eval><input>/B</input><outputFormat>script x =&gt; [1].map(v =&gt; v)</outputFormat></eval>' +
       '<eval><input>/A</input><outputFormat>Count_Threedigits</outputFormat></eval>' +
-      "<userInput><pushButton><name>down</name><onClick>next('uiViewSet');navigate('#menu', 2, true);setStyle('#t *', 'visibility', 'VISIBLE');setText('#t', 7)</onClick></pushButton></userInput></uiView>";
-    const app = await App.load(pkg([], 'return function(){}', {}, { 't.xml': xml }), { resources: { '/A': 3, '/B': 1 } });
+      "<userInput><pushButton><name>down</name><onClick>next('uiViewSet');navigate('#menu', 2, true);" +
+      "setStyle('#t *', 'visibility', 'VISIBLE');setText('#t', 7)</onClick></pushButton></userInput></uiView>";
+    const app = await App.load(pkg([], 'return function(){}', {}, { 't.xml': xml }), {
+      resources: { '/A': 3, '/B': 1 },
+    });
     app.openView('t');
     // Every eval, in document order: a script that does not compile shows nothing; a named format
     // without a spec, the plain value.
@@ -137,10 +153,12 @@ describe('views', () => {
 
   it('records canvas drawing with the drawing state, per build', async () => {
     const xml =
-      "<uiView><onLoad>function draw(c){c.lineWidth=4;c.strokeStyle='#F00';c.beginPath();c.arc(10,10,5,0,6.28);c.stroke();c.fillText('hi',1,2)}</onLoad>" +
+      "<uiView><onLoad>function draw(c){c.lineWidth=4;c.strokeStyle='#F00';c.beginPath();" +
+      "c.arc(10,10,5,0,6.28);c.stroke();c.fillText('hi',1,2)}</onLoad>" +
       '<object><id>g</id><type>canvas</type><build>ctx =&gt; draw(ctx)</build></object>' +
       '<object><type>canvas</type><build>(c) =&gt; 1</build></object>' +
-      "<userInput><pushButton><name>up</name><onClick>control('#g','REFRESH')</onClick></pushButton></userInput></uiView>";
+      "<userInput><pushButton><name>up</name><onClick>control('#g','REFRESH')</onClick></pushButton>" +
+      '</userInput></uiView>';
     const app = await App.load(pkg([], 'return function(){}', {}, { 't.xml': xml }), { canvasSize: 280 });
     app.openView('t');
     const [g, broken] = [app.ui.canvases[0]!, app.ui.canvases[1]];
@@ -167,7 +185,8 @@ describe('views', () => {
   });
 
   it('view memory counts: globals from onLoad stay after the view closes', async () => {
-    const app = await App.load(pkg([], 'return function(){}', {}, { 't.xml': '<uiView><onLoad>var big=new Array(500).join("x");</onLoad></uiView>' }));
+    const xml = '<uiView><onLoad>var big=new Array(500).join("x");</onLoad></uiView>';
+    const app = await App.load(pkg([], 'return function(){}', {}, { 't.xml': xml }));
     const before = app.checkpoint('before').live;
     app.openView('t');
     app.closeView();

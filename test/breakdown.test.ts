@@ -12,9 +12,11 @@ describe('heap walk', () => {
       engine.gc();
       const before = engine.heapWalk();
       assert.equal(before.live, engine.stats().live);
-      engine.evaluate('var u = new Uint8Array(4000); var s = "abc"; for (var i = 0; i < 6; i++) s += s; var o = { alpha: 1, beta: [1, 2, 3] };', {
-        name: 'test.js',
-      });
+      engine.evaluate(
+        'var u = new Uint8Array(4000); var s = "abc"; for (var i = 0; i < 6; i++) s += s; ' +
+          'var o = { alpha: 1, beta: [1, 2, 3] };',
+        { name: 'test.js' },
+      );
       engine.gc();
       const after = engine.heapWalk();
       // The engine's own blocks (heap struct, string table) do not change, so items account for all growth.
@@ -55,7 +57,8 @@ describe('heap walk', () => {
     const engine = await Engine.create();
     engine.evaluate('var f = function () { return 1; }; function g() { return 2; }', { name: 'lib.js' });
     const code = engine.heapWalk().items.filter((i) => i.kind === 'code' && i.source === 'lib.js');
-    assert.deepEqual(code.map((i) => i.description).sort(), ['lib.js, function 1', 'lib.js, function 2: g']); // source order
+    // source order
+    assert.deepEqual(code.map((i) => i.description).sort(), ['lib.js, function 1', 'lib.js, function 2: g']);
     engine.dispose();
   });
 });
@@ -63,9 +66,16 @@ describe('heap walk', () => {
 describe('breakdown', () => {
   it('splits the bytes above the baseline by kind and by source', async () => {
     const app = await App.load(
-      pkg(['onLoad'], 'var keep=[];return function(){for(var i=0;i<20;i++)keep.push({n:i});keep.push(new Uint8Array(1000))}', {}, {
-        't.xml': '<uiView><onLoad>var viewText = "x"; for (var i = 0; i &lt; 9; i++) viewText += viewText; var draw = function () { return viewText.length; };</onLoad></uiView>',
-      }),
+      pkg(
+        ['onLoad'],
+        'var keep=[];return function(){for(var i=0;i<20;i++)keep.push({n:i});keep.push(new Uint8Array(1000))}',
+        {},
+        {
+          't.xml':
+            '<uiView><onLoad>var viewText = "x"; for (var i = 0; i &lt; 9; i++) viewText += viewText; ' +
+            'var draw = function () { return viewText.length; };</onLoad></uiView>',
+        },
+      ),
       { breakdown: true },
     );
     app.call('onLoad');
@@ -85,12 +95,30 @@ describe('breakdown', () => {
   });
 
   it('computes growth of items that existed at the baseline', () => {
-    const base: HeapWalk = { live: 100, items: [{ kind: 'object', bytes: 40, id: 1, description: 'global' }, { kind: 'string', bytes: 20, id: 2, description: 'gone' }] };
-    const now: HeapWalk = { live: 150, items: [{ kind: 'object', bytes: 60, id: 1, description: 'global' }, { kind: 'string', bytes: 50, id: 3, description: 'new' }] };
+    const base: HeapWalk = {
+      live: 100,
+      items: [
+        { kind: 'object', bytes: 40, id: 1, description: 'global' },
+        { kind: 'string', bytes: 20, id: 2, description: 'gone' },
+      ],
+    };
+    const now: HeapWalk = {
+      live: 150,
+      items: [
+        { kind: 'object', bytes: 60, id: 1, description: 'global' },
+        { kind: 'string', bytes: 50, id: 3, description: 'new' },
+      ],
+    };
     const b = computeBreakdown(base, now);
     assert.deepEqual(b.kinds, { object: { count: 0, bytes: 20 }, string: { count: 0, bytes: 30 } });
     assert.equal(b.total, 50);
-    assert.deepEqual(b.largest.map((i) => [i.description, i.bytes, i.grown]), [['new', 50, false], ['global', 20, true]]);
+    assert.deepEqual(
+      b.largest.map((i) => [i.description, i.bytes, i.grown]),
+      [
+        ['new', 50, false],
+        ['global', 20, true],
+      ],
+    );
   });
 });
 

@@ -185,7 +185,9 @@ export function formatPattern(seconds: number, pattern: string): string {
  */
 function rangeValue(value: number, f: NamedFormat, r: FormatRange): number {
   if (r.unit) return convert(value, f.inputUnit, r.unit);
-  if (r.pattern !== undefined && f.inputUnit && UNITS[f.inputUnit]?.dim === 'time') return convert(value, f.inputUnit, 's');
+  if (r.pattern !== undefined && f.inputUnit && UNITS[f.inputUnit]?.dim === 'time') {
+    return convert(value, f.inputUnit, 's');
+  }
   return value;
 }
 
@@ -230,7 +232,8 @@ export class Formatter {
     if (chosen.pattern !== undefined) {
       // rangeValue gives seconds, or seconds per distance for a pace; other time units convert to seconds.
       const seconds = chosen.unit && UNITS[chosen.unit]?.dim === 'time' ? convert(v, chosen.unit, 's') : v;
-      return withUnit(formatPattern(seconds, chosen.pattern), chosen.unit && PACE[chosen.unit] ? unitLabel(chosen.unit) : undefined);
+      const paceUnit = chosen.unit && PACE[chosen.unit] ? unitLabel(chosen.unit) : undefined;
+      return withUnit(formatPattern(seconds, chosen.pattern), paceUnit);
     }
     const unit = chosen.unit ?? f.inputUnit;
     return withUnit(roundText(v, chosen.decimals ?? 0, chosen.signed ?? false), unit ? unitLabel(unit) : undefined);

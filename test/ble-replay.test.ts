@@ -3,7 +3,12 @@ import { describe, it } from 'node:test';
 import { ReplayPeripheral, type BleTrace, type TraceEntry } from '../src/index.ts';
 import { bleLog, deviceAppLoaded, deviceAppReady, SEARCH, SVC_TEXT, traces } from './helpers.ts';
 
-const trace = (entries: TraceEntry[]): BleTrace => ({ format: 'suuntoplus-ble-trace', version: 1, recorded: '2026-12-08T10:00:00Z', entries });
+const trace = (entries: TraceEntry[]): BleTrace => ({
+  format: 'suuntoplus-ble-trace',
+  version: 1,
+  recorded: '2026-12-08T10:00:00Z',
+  entries,
+});
 
 /** Connected, registered and notifying, then `rest`. */
 const session = (rest: TraceEntry[], registered = 107): BleTrace =>
@@ -55,7 +60,12 @@ describe('BLE trace replay', () => {
   });
 
   it('logs a write that differs from the trace, and answers it', async () => {
-    const app = await ready(session([{ t: 200, request: { op: 'write', charId: 0, data: [9] } }, { t: 210, event: { charId: 0, eventId: 104 } }]));
+    const app = await ready(
+      session([
+        { t: 200, request: { op: 'write', charId: 0, data: [9] } },
+        { t: 210, event: { charId: 0, eventId: 104 } },
+      ]),
+    );
     app.call('onEvent', 6);
     assert.deepEqual(traces(app), ['called', '0 104']);
     assert.match(bleLog(app).join('\n'), /write on 0 differs from the trace/);
@@ -71,7 +81,12 @@ describe('BLE trace replay', () => {
   });
 
   it('replays a disconnect that never reconnects', async () => {
-    const app = await ready(session([{ t: 4000, event: { charId: -1, eventId: 101 } }, { t: 4000, request: { op: 'reconnect' } }]));
+    const app = await ready(
+      session([
+        { t: 4000, event: { charId: -1, eventId: 101 } },
+        { t: 4000, request: { op: 'reconnect' } },
+      ]),
+    );
     app.tick(4);
     assert.deepEqual(traces(app), ['-1 101']);
     assert.deepEqual(bleLog(app), []);

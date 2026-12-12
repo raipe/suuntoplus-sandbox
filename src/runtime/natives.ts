@@ -1,8 +1,9 @@
 // Functions the watch provides to app scripts.
 //
-// Implemented: $ (get, put, subscribe, unsubscribe), control(target, 'REFRESH'), localStorage (getItem, setItem, getObject,
-// setObject), appConn and enabledZappId (BLE, see ble.ts), evalFile, setTimeout/clearTimeout (plus setInterval/clearInterval, which apps use though
-// the reference does not list them), trace, systemEvent.
+// Implemented: $ (get, put, subscribe, unsubscribe), control(target, 'REFRESH'), localStorage (getItem,
+// setItem, getObject, setObject), appConn and enabledZappId (BLE, see ble.ts), evalFile,
+// setTimeout/clearTimeout (plus setInterval/clearInterval, which apps use though the reference does not
+// list them), trace, systemEvent.
 // Approximated: translate (returns its argument), formatValue with a format the app's spec does not know
 // (returns the value as text).
 // Recorded in app.ui (see ui.ts), with no other effect: setText, setStyle, navigate, next, previous,
@@ -101,7 +102,9 @@ export function installNatives(ctx: NativeContext): void {
     dropRefs([value, ...rest]);
     if (cb instanceof JsRef) host.defer(`$.put callback`, cb, []);
   });
-  engine.defineFunction(dollar, 'subscribe', (path, fn) => host.subscribe(String(path), fn instanceof JsRef ? fn : undefined));
+  engine.defineFunction(dollar, 'subscribe', (path, fn) =>
+    host.subscribe(String(path), fn instanceof JsRef ? fn : undefined),
+  );
   engine.defineFunction(dollar, 'unsubscribe', (token) => {
     if (typeof token === 'number') host.unsubscribe(token);
   });
@@ -165,7 +168,11 @@ export function installNatives(ctx: NativeContext): void {
       dropRefs(args);
     }
   };
-  engine.defineFunction(conn, 'regUuid', keepNone((id, charId, service, characteristic) => host.ble.regUuid(id, charId, service, characteristic)));
+  engine.defineFunction(
+    conn,
+    'regUuid',
+    keepNone((id, charId, service, characteristic) => host.ble.regUuid(id, charId, service, characteristic)),
+  );
   engine.defineFunction(conn, 'enaCharNotf', keepNone((id, charId) => host.ble.enaCharNotf(id, charId)));
   engine.defineFunction(conn, 'readChar', keepNone((id, charId) => host.ble.readChar(id, charId)));
   engine.defineFunction(conn, 'writeChar', keepNone((id, charId, data) => host.ble.writeChar(id, charId, data)));
@@ -180,7 +187,8 @@ export function installNatives(ctx: NativeContext): void {
   // As on the watch: the arguments run together, strings as they are, numbers with three decimals
   // (systemEvent('done ', 1) logs "done 1.000").
   engine.defineFunction(g, 'systemEvent', (...args) => {
-    log('systemEvent', args.map((a) => (typeof a === 'string' ? a : typeof a === 'number' ? a.toFixed(3) : describe(a))).join(''));
+    const text = (a: JsValue) => (typeof a === 'string' ? a : typeof a === 'number' ? a.toFixed(3) : describe(a));
+    log('systemEvent', args.map(text).join(''));
     dropRefs(args);
   });
 

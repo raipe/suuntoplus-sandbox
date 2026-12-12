@@ -10,7 +10,9 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DUKTAPE_SHA256, DUKTAPE_VERSION } from './versions.mjs';
 
-const URL = `https://github.com/svaarala/duktape/releases/download/v${DUKTAPE_VERSION}/duktape-${DUKTAPE_VERSION}.tar.xz`;
+const URL =
+  `https://github.com/svaarala/duktape/releases/download/v${DUKTAPE_VERSION}/` +
+  `duktape-${DUKTAPE_VERSION}.tar.xz`;
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const VENDOR = join(ROOT, 'vendor');

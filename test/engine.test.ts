@@ -85,11 +85,17 @@ for (const variant of ['lowmem', 'default'] as EngineVariant[]) {
       });
 
       it('throws syntax errors as JsError', () => {
-        assert.throws(() => engine.evaluate('var = ;'), (e: unknown) => e instanceof JsError && e.jsName === 'SyntaxError');
+        assert.throws(
+          () => engine.evaluate('var = ;'),
+          (e: unknown) => e instanceof JsError && e.jsName === 'SyntaxError',
+        );
       });
 
       it('throws runtime errors as JsError', () => {
-        assert.throws(() => engine.evaluate('null.x'), (e: unknown) => e instanceof JsError && e.jsName === 'TypeError');
+        assert.throws(
+          () => engine.evaluate('null.x'),
+          (e: unknown) => e instanceof JsError && e.jsName === 'TypeError',
+        );
         assert.throws(() => engine.evaluate('throw "plain"'), /plain/);
       });
     });
@@ -142,7 +148,10 @@ for (const variant of ['lowmem', 'default'] as EngineVariant[]) {
           (fn as JsRef).release();
           return r;
         });
-        assert.equal(engine.evaluate('hostApply(function (v) { return hostApply(function (w) { return w * 2; }, v) + 1; }, 5)'), 11);
+        assert.equal(
+          engine.evaluate('hostApply(function (v) { return hostApply(function (w) { return w * 2; }, v) + 1; }, 5)'),
+          11,
+        );
       });
 
       it('installs on any object', () => {
@@ -173,7 +182,8 @@ for (const variant of ['lowmem', 'default'] as EngineVariant[]) {
             function depth(n) { return n === 0 ? 0 : 1 + depth(n - 1); }
             eq('recursion', depth(500), 500);
             // lowmem's heap (256 KB) runs out before the call depth limit: an Error rather than a RangeError.
-            try { (function r() { r(); })(); fails.push('no stack overflow'); } catch (e) { eq('overflow', e instanceof ${variant === 'default' ? 'RangeError' : 'Error'}, true); }
+            try { (function r() { r(); })(); fails.push('no stack overflow'); }
+            catch (e) { eq('overflow', e instanceof ${variant === 'default' ? 'RangeError' : 'Error'}, true); }
             return fails.join('; ');
           })()`;
         assert.equal(engine.evaluate(source, { kind: 'expression' }), '');

@@ -17,7 +17,8 @@ const CFG = join(ROOT, 'vendor', 'build-config');
 
 function findEmcc() {
   if (process.env.EMCC) return process.env.EMCC;
-  const local = join(ROOT, '.toolchain', 'emsdk', 'upstream', 'emscripten', process.platform === 'win32' ? 'emcc.exe' : 'emcc');
+  const emcc = process.platform === 'win32' ? 'emcc.exe' : 'emcc';
+  const local = join(ROOT, '.toolchain', 'emsdk', 'upstream', 'emscripten', emcc);
   return existsSync(local) ? local : 'emcc';
 }
 
@@ -47,7 +48,9 @@ function run(cmd, args) {
   return r.stdout + r.stderr;
 }
 
-if (!existsSync(join(DUK, 'duktape.c'))) throw new Error(`Duktape not found in ${DUK}; run node scripts/fetch-duktape.mjs`);
+if (!existsSync(join(DUK, 'duktape.c'))) {
+  throw new Error(`Duktape not found in ${DUK}; run node scripts/fetch-duktape.mjs`);
+}
 const emcc = findEmcc();
 const version = /(\d+\.\d+\.\d+)/.exec(run(emcc, ['--version']))?.[1];
 if (version !== EMSCRIPTEN_VERSION) {
@@ -79,7 +82,9 @@ for (const [name, overrides] of Object.entries(VARIANTS)) {
   const glue = join(OUT, `engine-${name}.mjs`);
   writeFileSync(glue, readFileSync(glue, 'utf8').replace(/\r\n/g, '\n'));
   for (const file of [glue, join(OUT, `engine-${name}.wasm`)]) {
-    if (readFileSync(file).includes(ROOT)) throw new Error(`${file} contains the checkout path ${ROOT}; it would not be reproducible`);
+    if (readFileSync(file).includes(ROOT)) {
+      throw new Error(`${file} contains the checkout path ${ROOT}; it would not be reproducible`);
+    }
   }
   console.log(`built wasm/engine-${name} (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
 }

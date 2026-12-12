@@ -55,7 +55,13 @@ export function computeBreakdown(baseline: HeapWalk, now: HeapWalk, top = 10): B
   const changed: BreakdownItem[] = [];
   const sources = new Map<string, number>();
   const note = (item: HeapItem, bytes: number, grown: boolean) => {
-    changed.push({ kind: item.kind, bytes, description: item.description, grown, ...(item.source === undefined ? {} : { source: item.source }) });
+    changed.push({
+      kind: item.kind,
+      bytes,
+      description: item.description,
+      grown,
+      ...(item.source === undefined ? {} : { source: item.source }),
+    });
     if (item.source !== undefined) sources.set(item.source, (sources.get(item.source) ?? 0) + bytes);
   };
   for (const item of now.items) {

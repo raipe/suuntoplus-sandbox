@@ -151,7 +151,9 @@ export class Ble {
     }
     const id = this.nextId++;
     this.connection = { id, handler, registered: new Set(), enabled: new Set() };
-    const params = search.filter((s) => Array.isArray(s) || s instanceof Uint8Array).map((s) => Array.from(s as ArrayLike<number>, Number));
+    const params = search
+      .filter((s) => Array.isArray(s) || s instanceof Uint8Array)
+      .map((s) => Array.from(s as ArrayLike<number>, Number));
     this.peripheral.request({ op: 'connect', search: params }); // may answer at once, even 112
     return id;
   }
@@ -162,7 +164,12 @@ export class Ble {
     if (!isUuid(service) || !isUuid(characteristic)) throw new BleError(5);
     if (registered.has(ch)) throw new BleError(6);
     registered.add(ch);
-    this.peripheral.request({ op: 'register', charId: ch, service: uuidText(service), characteristic: uuidText(characteristic) });
+    this.peripheral.request({
+      op: 'register',
+      charId: ch,
+      service: uuidText(service),
+      characteristic: uuidText(characteristic),
+    });
   }
 
   enaCharNotf(id: JsValue, charId: JsValue): void {
@@ -197,7 +204,9 @@ export class Ble {
           this.log(`notification on ${e.charId}, which the app has not enabled: dropped`);
           return;
         }
-        if ((e.data?.length ?? 0) > MAX_NOTIFICATION) this.log(`notification of ${e.data!.length} bytes on ${e.charId}: a watch gets at most ${MAX_NOTIFICATION}`);
+        if ((e.data?.length ?? 0) > MAX_NOTIFICATION) {
+          this.log(`notification of ${e.data!.length} bytes on ${e.charId}: a watch gets at most ${MAX_NOTIFICATION}`);
+        }
         break;
       case BLE_EVENT.CONNECT_FAILED:
         this.connection = undefined;

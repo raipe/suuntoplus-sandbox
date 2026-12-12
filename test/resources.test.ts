@@ -46,9 +46,12 @@ describe('resources', () => {
   });
 
   it('$.get returns true and passes the value to its callback after the script', async () => {
-    const app = await load(['onLoad'], 'return function(){trace("v", $.get("/A/B"));$.get("A/B", function(v){trace("cb", v)});trace("end")}', {}, {
-      resources: { '/A/B': 7 },
-    });
+    const app = await load(
+      ['onLoad'],
+      'return function(){trace("v", $.get("/A/B"));$.get("A/B", function(v){trace("cb", v)});trace("end")}',
+      {},
+      { resources: { '/A/B': 7 } },
+    );
     app.call('onLoad');
     assert.deepEqual(traces(app), ['v true', 'end', 'cb 7']);
     assert.equal(app.log.find((e) => e.text === 'cb 7')?.callback, '$.get callback');
@@ -82,7 +85,8 @@ describe('resources', () => {
   it('notifies subscribers of the app outputs', async () => {
     const app = await load(
       ['onLoad', 'evaluate'],
-      'var n=0;return function(_e,_){if(_e==2)$.subscribe("/Zapp/{zapp_index}/Output/n",function(v){trace("n",v)});else _[0]=++n}',
+      'var n=0;return function(_e,_){' +
+        'if(_e==2)$.subscribe("/Zapp/{zapp_index}/Output/n",function(v){trace("n",v)});else _[0]=++n}',
       { out: [{ name: 'n' }] },
     );
     app.call('onLoad');
@@ -94,7 +98,8 @@ describe('resources', () => {
   it('$.put to the event path runs onEvent; to /Activity/Trigger runs onLap; elsewhere sets the resource', async () => {
     const app = await load(
       ['onLoad', 'onEvent', 'onLap'],
-      'return function(_e,_,_d){if(_e==2){$.put("/Zapp/{zapp_index}/Event",5,null,"int32");$.put("/Activity/Trigger",0);$.put("/X",9)}else trace(_e,_d)}',
+      'return function(_e,_,_d){if(_e==2){$.put("/Zapp/{zapp_index}/Event",5,null,"int32");' +
+        '$.put("/Activity/Trigger",0);$.put("/X",9)}else trace(_e,_d)}',
     );
     app.call('onLoad');
     assert.deepEqual(traces(app), ['16384 5', '4 undefined']);
@@ -103,7 +108,9 @@ describe('resources', () => {
   });
 
   it('$.put writes app outputs', async () => {
-    const app = await load(['onLoad'], 'return function(){$.put("/Zapp/{zapp_index}/Output/o",42)}', { out: [{ name: 'o' }] });
+    const app = await load(['onLoad'], 'return function(){$.put("/Zapp/{zapp_index}/Output/o",42)}', {
+      out: [{ name: 'o' }],
+    });
     app.call('onLoad');
     assert.equal(app.getOutput('o'), 42);
     app.dispose();
@@ -114,7 +121,8 @@ describe('timers', () => {
   it('setTimeout fires once on the simulated clock; clearTimeout cancels', async () => {
     const app = await load(
       ['onLoad'],
-      'return function(){setTimeout(function(){trace("a")},1500);var b=setTimeout(function(){trace("b")},1000);clearTimeout(b);setTimeout(function(){trace("c")},0)}',
+      'return function(){setTimeout(function(){trace("a")},1500);' +
+        'var b=setTimeout(function(){trace("b")},1000);clearTimeout(b);setTimeout(function(){trace("c")},0)}',
     );
     app.call('onLoad');
     assert.deepEqual(traces(app), []);

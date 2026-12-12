@@ -5,7 +5,16 @@
 // none. notify() sends notifications (106), disconnect() and comeBack() disconnects (101), and failNext()
 // failures (112, 108, 110, 103, 105). connected and characteristics() show what the app has set up. Answers
 // are emitted inside request(); Ble delivers them after the calling script, as the watch does.
-import { ANSWER, BLE_EVENT, CONNECTION_CHAR_ID, answerCharId, type AnsweredOp, type BleRequest, type Peripheral, type PeripheralHost } from './ble.ts';
+import {
+  ANSWER,
+  BLE_EVENT,
+  CONNECTION_CHAR_ID,
+  answerCharId,
+  type AnsweredOp,
+  type BleRequest,
+  type Peripheral,
+  type PeripheralHost,
+} from './ble.ts';
 
 /** A characteristic the app registered, as the simulated peripheral sees it. UUIDs are text, big-endian. */
 export interface SimulatedCharacteristic {

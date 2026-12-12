@@ -1,7 +1,15 @@
 // The format engine, with a FormatSpec written for these tests.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { App, convert, formatPattern, Formatter, type FormatRange, type FormatSpec, type NamedFormat } from '../src/index.ts';
+import {
+  App,
+  convert,
+  formatPattern,
+  Formatter,
+  type FormatRange,
+  type FormatSpec,
+  type NamedFormat,
+} from '../src/index.ts';
 import { pkg } from './helpers.ts';
 
 const both = (ranges: FormatRange[]) => ({ metric: ranges, imperial: ranges });
@@ -92,8 +100,10 @@ describe('formats', () => {
   it('formats evals and formatValue in an app, with the unit system as /Settings/Unit/UnitsMode', async () => {
     const xml =
       '<uiView><eval><input>/S</input><outputFormat>Test_Speed</outputFormat></eval>' +
-      '<eval><input>/S</input><outputFormat>script x =&gt; formatValue(x * 3600, \'Test_Duration\')</outputFormat></eval></uiView>';
-    const app = await App.load(pkg(['onLoad'], "var u;return function(){u=formatValue(3,'Test_Speed');trace(u, formatValue(3,'Nope'))}", {}, { 't.xml': xml }), {
+      "<eval><input>/S</input><outputFormat>script x =&gt; formatValue(x * 3600, 'Test_Duration')</outputFormat>" +
+      '</eval></uiView>';
+    const main = "var u;return function(){u=formatValue(3,'Test_Speed');trace(u, formatValue(3,'Nope'))}";
+    const app = await App.load(pkg(['onLoad'], main, {}, { 't.xml': xml }), {
       formats: spec,
       unitSystem: 'imperial',
       resources: { '/S': 2 },

@@ -68,7 +68,12 @@ describe('real time', () => {
   it('stops when aborted, without throwing', async () => {
     const app = await App.load(pkg(['evaluate'], TIMER_APP));
     const abort = new AbortController();
-    const ticks = await runRealtime(app, { seconds: 5, clock: new FakeClock(), signal: abort.signal, onTick: (_, t) => t === 2 && abort.abort() });
+    const ticks = await runRealtime(app, {
+      seconds: 5,
+      clock: new FakeClock(),
+      signal: abort.signal,
+      onTick: (_, t) => t === 2 && abort.abort(),
+    });
     assert.equal(ticks, 1);
     app.dispose();
   });

@@ -54,7 +54,10 @@ export interface RealtimeScenarioOptions extends ScenarioOptions {
  * The default scenario with its ticks in real time (runRealtime), for apps that talk to real devices.
  * Same steps and checkpoints; if aborted, the last tick that ran counts as the last.
  */
-export async function runDefaultScenarioRealtime(app: App, options: RealtimeScenarioOptions = {}): Promise<ScenarioResult> {
+export async function runDefaultScenarioRealtime(
+  app: App,
+  options: RealtimeScenarioOptions = {},
+): Promise<ScenarioResult> {
   const run = begin(app, options);
   const ran = await runRealtime(app, {
     seconds: run.ticks,

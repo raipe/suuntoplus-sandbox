@@ -62,9 +62,8 @@ type WithBreakdown = Checkpoint & { breakdown: Breakdown };
 /** What memory consists of after load, with the view open and at the last tick. */
 function printBreakdown(checkpoints: Checkpoint[]): void {
   const lastTick = checkpoints.filter((c) => c.label.startsWith('tick ')).at(-1);
-  const shown = [checkpoints.find((c) => c.label === 'loaded'), checkpoints.find((c) => c.label === 'view'), lastTick].filter(
-    (c): c is WithBreakdown => c?.breakdown !== undefined,
-  );
+  const at = (label: string) => checkpoints.find((c) => c.label === label);
+  const shown = [at('loaded'), at('view'), lastTick].filter((c): c is WithBreakdown => c?.breakdown !== undefined);
   const last = shown.at(-1);
   if (!last) return;
   const kinds = new Set(shown.flatMap((c) => Object.keys(c.breakdown.kinds) as BreakdownKind[]));
@@ -85,12 +84,14 @@ function printBreakdown(checkpoints: Checkpoint[]): void {
   const kindWidth = Math.max(...last.breakdown.largest.map((i) => KIND_LABELS[i.kind].length));
   const sizeWidth = Math.max(...last.breakdown.largest.map((i) => n(i.bytes).length));
   for (const i of last.breakdown.largest) {
-    console.log(`  ${KIND_LABELS[i.kind].padEnd(kindWidth)}   ${n(i.bytes).padStart(sizeWidth)}   ${i.grown ? '(grew) ' : ''}${i.description}`);
+    const kind = KIND_LABELS[i.kind].padEnd(kindWidth);
+    console.log(`  ${kind}   ${n(i.bytes).padStart(sizeWidth)}   ${i.grown ? '(grew) ' : ''}${i.description}`);
   }
 }
 const table = (rows: string[][]): string => {
   const widths = rows[0]!.map((_, c) => Math.max(...rows.map((r) => r[c]!.length)));
-  return rows.map((r) => '  ' + r.map((cell, c) => (c === 0 ? cell.padEnd(widths[c]!) : cell.padStart(widths[c]!))).join('   ')).join('\n');
+  const pad = (cell: string, c: number) => (c === 0 ? cell.padEnd(widths[c]!) : cell.padStart(widths[c]!));
+  return rows.map((r) => '  ' + r.map(pad).join('   ')).join('\n');
 };
 
 /** Set when a real BLE device was used: its native handles can keep Node running. */
@@ -189,7 +190,8 @@ async function main(): Promise<number> {
       console.error((e as Error).message);
       return 2;
     }
-    console.error(`BLE: looking for ${device === ANY_DEVICE ? 'the first matching device' : device}; services declared: ${services.join(', ') || '(none)'}`);
+    const target = device === ANY_DEVICE ? 'the first matching device' : device;
+    console.error(`BLE: looking for ${target}; services declared: ${services.join(', ') || '(none)'}`);
     peripheral = web;
     if (o.record !== undefined) peripheral = recording = new RecordingPeripheral(web, { app: pkg.manifest.name });
   }
@@ -232,7 +234,17 @@ async function main(): Promise<number> {
   const layout = app.engine.layout();
   const outputs = app.outputs();
   const missingResources = app.missingResources();
-  const report = { file, manifest: app.manifest, callbacks: app.callbacks, layout, memory, result, outputs, missingResources, log: app.log };
+  const report = {
+    file,
+    manifest: app.manifest,
+    callbacks: app.callbacks,
+    layout,
+    memory,
+    result,
+    outputs,
+    missingResources,
+    log: app.log,
+  };
 
   if (o.json === '-') {
     console.log(JSON.stringify(report, null, 2));
@@ -249,7 +261,14 @@ async function main(): Promise<number> {
     console.log(
       table([
         ['checkpoint', 'live after GC', 'peak since previous', 'largest block', 'engine block', 'allocations'],
-        ...memory.checkpoints.map((c) => [c.label, n(c.live), n(c.peak), n(c.largestRequest), n(c.largestEngineRequest), n(c.allocations)]),
+        ...memory.checkpoints.map((c) => [
+          c.label,
+          n(c.live),
+          n(c.peak),
+          n(c.largestRequest),
+          n(c.largestEngineRequest),
+          n(c.allocations),
+        ]),
       ]),
     );
     console.log('\nCallbacks');
@@ -269,12 +288,17 @@ async function main(): Promise<number> {
     );
     if (o.breakdown) printBreakdown(memory.checkpoints);
     const g = result.growthPerTick;
-    console.log(`\nGrowth: ${g > 0 ? '+' : ''}${g.toFixed(1)} B per tick (live after GC, ticks ${Math.ceil(ticks / 2)}-${ticks})${g > 0 ? '  <- possible leak' : ''}`);
-    if (memoryLimit !== undefined) console.log(`Memory limit ${n(memoryLimit)} B: ${memory.refused ? `${memory.refused} allocations refused` : 'not exceeded'}`);
-    console.log(`\nOutputs: ${Object.entries(outputs).map(([k, val]) => `${k}=${JSON.stringify(val)}`).join(', ') || '(none)'}`);
-    console.log(
-      `getUserInterface: ${JSON.stringify(result.userInterface)}${result.view ? ` (view scripts of ${result.view} run; not rendered)` : ''}`,
-    );
+    const growth = `${g > 0 ? '+' : ''}${g.toFixed(1)} B per tick`;
+    const window = `live after GC, ticks ${Math.ceil(ticks / 2)}-${ticks}`;
+    console.log(`\nGrowth: ${growth} (${window})${g > 0 ? '  <- possible leak' : ''}`);
+    if (memoryLimit !== undefined) {
+      const refused = memory.refused ? `${memory.refused} allocations refused` : 'not exceeded';
+      console.log(`Memory limit ${n(memoryLimit)} B: ${refused}`);
+    }
+    const outputList = Object.entries(outputs).map(([k, val]) => `${k}=${JSON.stringify(val)}`);
+    console.log(`\nOutputs: ${outputList.join(', ') || '(none)'}`);
+    const viewNote = result.view ? ` (view scripts of ${result.view} run; not rendered)` : '';
+    console.log(`getUserInterface: ${JSON.stringify(result.userInterface)}${viewNote}`);
     if (result.summary !== undefined) console.log(`getSummaryOutputs: ${JSON.stringify(result.summary)}`);
 
     const unimplemented = new Map<string, number>();
@@ -296,14 +320,16 @@ async function main(): Promise<number> {
     if (lines.size) {
       const shown = [...lines].map(([line, c]) => (c > 1 ? `${line}  (x${c})` : line));
       console.log(`\nLog (${shown.length} distinct):`);
-      console.log(shown.slice(0, 20).join('\n') + (shown.length > 20 ? `\n  ... ${shown.length - 20} more (see --json)` : ''));
+      const more = shown.length > 20 ? `\n  ... ${shown.length - 20} more (see --json)` : '';
+      console.log(shown.slice(0, 20).join('\n') + more);
     }
     if (missingResources.length) {
       console.log(`\nResources without a value (set them with --resource): ${missingResources.join(', ')}`);
     }
     if (approximated.size) {
       console.log(
-        `\nApproximated (translate returns its text, formatValue the plain value): ${[...approximated].map(([fn, c]) => `${fn} x${c}`).join(', ')}`,
+        '\nApproximated (translate returns its text, formatValue the plain value): ' +
+          [...approximated].map(([fn, c]) => `${fn} x${c}`).join(', '),
       );
     }
     if (display.size) {
@@ -312,7 +338,8 @@ Display calls (recorded, not drawn): ${[...display].map(([fn, c]) => `${fn} x${c
     }
     if (unimplemented.size) {
       console.log(
-        `\nNot simulated yet (called, returned undefined): ${[...unimplemented].map(([fn, c]) => `${fn} x${c}`).join(', ')}`,
+        '\nNot simulated yet (called, returned undefined): ' +
+          [...unimplemented].map(([fn, c]) => `${fn} x${c}`).join(', '),
       );
     }
     if (o.json) writeFileSync(o.json, JSON.stringify(report, null, 2) + '\n');

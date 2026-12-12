@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { findUuidCandidates, searchFilter, serviceUuid, WebBluetoothPeripheral, type BleEvent, type BleRequest } from '../src/index.ts';
+import {
+  findUuidCandidates,
+  searchFilter,
+  serviceUuid,
+  WebBluetoothPeripheral,
+  type BleEvent,
+  type BleRequest,
+} from '../src/index.ts';
 import { FakeBluetooth, settle } from './fake-bluetooth.ts';
 import { pkg, SVC, SVC_TEXT } from './helpers.ts';
 
@@ -13,7 +20,11 @@ const CONNECT: BleRequest = { op: 'connect', search: [[3, 0x0d, 0x18]] };
 function setup(options: { services?: string[] } = {}) {
   const bt = new FakeBluetooth({ [HR]: [HR_MEASUREMENT] });
   const timers: (() => void)[] = [];
-  const p = new WebBluetoothPeripheral(bt, { services: options.services ?? [], retryMs: 3000, setTimer: (f) => timers.push(f) });
+  const p = new WebBluetoothPeripheral(bt, {
+    services: options.services ?? [],
+    retryMs: 3000,
+    setTimer: (f) => timers.push(f),
+  });
   const events: BleEvent[] = [];
   const logs: string[] = [];
   p.attach({ emit: (e) => events.push(e), now: () => 0, log: (t) => logs.push(t) });
@@ -42,11 +53,17 @@ describe('Web Bluetooth peripheral', () => {
   it('maps search params to one filter', () => {
     assert.deepEqual(searchFilter([[3, 0x0d, 0x18]]), { services: [HR] });
     assert.deepEqual(searchFilter([[2, 0x0d, 0x18, 0x0f, 0x18]]).services, [HR, OTHER]);
-    assert.deepEqual(searchFilter([[5, 0x78, 0x56, 0x34, 0x12]]), { services: ['12345678-0000-1000-8000-00805f9b34fb'] });
-    assert.deepEqual(searchFilter([[7, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]]), { services: [SVC_TEXT] });
+    assert.deepEqual(searchFilter([[5, 0x78, 0x56, 0x34, 0x12]]), {
+      services: ['12345678-0000-1000-8000-00805f9b34fb'],
+    });
+    assert.deepEqual(searchFilter([[7, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]]), {
+      services: [SVC_TEXT],
+    });
     assert.deepEqual(searchFilter([[9, 72, 82]]), { name: 'HR' });
     assert.deepEqual(searchFilter([[8, 72]]), { namePrefix: 'H' });
-    assert.deepEqual(searchFilter([[255, 0x59, 0x00, 1, 2]]), { manufacturerData: [{ companyIdentifier: 0x59, dataPrefix: new Uint8Array([1, 2]) }] });
+    assert.deepEqual(searchFilter([[255, 0x59, 0x00, 1, 2]]), {
+      manufacturerData: [{ companyIdentifier: 0x59, dataPrefix: new Uint8Array([1, 2]) }],
+    });
     assert.deepEqual(searchFilter([[3, 0x0d, 0x18], [9, 72, 82]]), { services: [HR], name: 'HR' });
   });
 
@@ -62,7 +79,10 @@ describe('Web Bluetooth peripheral', () => {
   it('tells onDevice when a device is found, before connecting', async () => {
     const bt = new FakeBluetooth({ [HR]: [HR_MEASUREMENT] });
     const found: unknown[] = [];
-    const p = new WebBluetoothPeripheral(bt, { services: [], onDevice: (d) => found.push({ ...d, connected: bt.device.gatt.connected }) });
+    const p = new WebBluetoothPeripheral(bt, {
+      services: [],
+      onDevice: (d) => found.push({ ...d, connected: bt.device.gatt.connected }),
+    });
     p.attach({ emit: () => {}, now: () => 0, log: () => {} });
     p.request(CONNECT);
     await settle();
@@ -276,7 +296,8 @@ describe('Web Bluetooth peripheral', () => {
 
   it('finds UUID candidates in the package', () => {
     assert.deepEqual(findUuidCandidates(pkg([], `var u=${SVC};return function(){}`)), [SVC_TEXT]);
-    assert.deepEqual(findUuidCandidates(pkg([], `var u=[0xFB,0x34,0x9B,0x5F,0x80,0,0,0x80,0,0x10,0,0,0x0D,0x18,0,0];return function(){}`)), [HR]);
+    const hrBytes = '[0xFB,0x34,0x9B,0x5F,0x80,0,0,0x80,0,0x10,0,0,0x0D,0x18,0,0]';
+    assert.deepEqual(findUuidCandidates(pkg([], `var u=${hrBytes};return function(){}`)), [HR]);
     assert.deepEqual(findUuidCandidates(pkg([], `return function(){}`)), []);
   });
 });

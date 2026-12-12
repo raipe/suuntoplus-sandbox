@@ -16,7 +16,9 @@ async function makeZip(entries: Record<string, string>, deflate: boolean): Promi
   for (const [name, text] of Object.entries(entries)) {
     const raw = encoder.encode(text);
     const data = deflate
-      ? new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer())
+      ? new Uint8Array(
+          await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer(),
+        )
       : raw;
     const n = encoder.encode(name);
     const local = new DataView(new ArrayBuffer(30));
@@ -59,7 +61,16 @@ describe('package reading', () => {
     assert.deepEqual(p.manifest.in?.map((i) => i.name), ['utc', 'hr']);
     assert.deepEqual(
       [...p.callbacks].sort(),
-      ['evaluate', 'getSummaryOutputs', 'getUserInterface', 'onEvent', 'onExerciseEnd', 'onExerciseStart', 'onLap', 'onLoad'],
+      [
+        'evaluate',
+        'getSummaryOutputs',
+        'getUserInterface',
+        'onEvent',
+        'onExerciseEnd',
+        'onExerciseStart',
+        'onLap',
+        'onLoad',
+      ],
     );
     assert.deepEqual(p.data, { visits: '4', config: { step: 2 } });
     assert.ok(p.files.has('ext1.js') && p.files.has('t.xml'));
@@ -104,7 +115,8 @@ describe('localStorage', () => {
       pkg(
         ['onLoad'],
         `return function(_e,_,_d){if(2===_e){localStorage.setItem('k',12);localStorage.setObject('o',{x:[1,2]});
-         return [localStorage.getItem('k'), localStorage.getObject('o').x[1], localStorage.getItem('o'), localStorage.getObject('k')]}}`,
+         return [localStorage.getItem('k'), localStorage.getObject('o').x[1],
+           localStorage.getItem('o'), localStorage.getObject('k')]}}`,
       ),
     );
     assert.deepEqual(app.call('onLoad'), ['12', 2, null, null]);
@@ -127,7 +139,9 @@ describe('App', () => {
     app.call('onEvent', 3);
     app.call('onExerciseEnd');
     assert.deepEqual(app.outputs(), { ticks: 10, maxHr: 160, laps: 1, lastEvent: 3, visits: 5, extSum: 10 });
-    assert.deepEqual(app.call('getSummaryOutputs'), [{ id: 'maxHr', name: 'Max HR', format: 'Count_Threedigits', value: 160 }]);
+    assert.deepEqual(app.call('getSummaryOutputs'), [
+      { id: 'maxHr', name: 'Max HR', format: 'Count_Threedigits', value: 160 },
+    ]);
     assert.equal(app.storage.getItem('visits'), '5');
     assert.deepEqual(app.log, []);
     app.dispose();
@@ -141,7 +155,9 @@ describe('App', () => {
   });
 
   it('starts inputs at 0 and outputs without a value, and checks names', async () => {
-    const app = await App.load(pkg([], 'return function(){}', { in: [{ name: 'a', source: 'X', type: 'get' }], out: [{ name: 'b' }] }));
+    const app = await App.load(
+      pkg([], 'return function(){}', { in: [{ name: 'a', source: 'X', type: 'get' }], out: [{ name: 'b' }] }),
+    );
     assert.equal(app.getInput('a'), 0);
     assert.deepEqual(app.outputs(), { b: undefined });
     app.setInput('a', { latitude: 1 });
@@ -161,13 +177,17 @@ describe('App', () => {
   });
 
   it('has no Date, as on the watch', async () => {
-    const app = await App.load(pkg(['onLoad'], 'return function(){var err;try{Date.now()}catch(e){err=e.name}return [typeof Date,err]}'));
+    const app = await App.load(
+      pkg(['onLoad'], 'return function(){var err;try{Date.now()}catch(e){err=e.name}return [typeof Date,err]}'),
+    );
     assert.deepEqual(app.call('onLoad'), ['undefined', 'ReferenceError']);
     app.dispose();
   });
 
   it('formats systemEvent output as the watch does', async () => {
-    const app = await App.load(pkg(['onLoad'], 'return function(){systemEvent("done ", 1);systemEvent("n ", 1.5);systemEvent("type ", "x")}'));
+    const app = await App.load(
+      pkg(['onLoad'], 'return function(){systemEvent("done ", 1);systemEvent("n ", 1.5);systemEvent("type ", "x")}'),
+    );
     app.call('onLoad');
     assert.deepEqual(
       app.log.filter((l) => l.kind === 'systemEvent').map((l) => l.text),
@@ -254,7 +274,12 @@ describe('App memory', () => {
 
   it('evalFile does not leak references', async () => {
     const app = await App.load(
-      pkg(['evaluate'], 'var f;return function(){f=void 0;f=evalFile("{file_path}/ext1.js")}', {}, { 'ext1.js': '{ a: [1, 2, 3] }' }),
+      pkg(
+        ['evaluate'],
+        'var f;return function(){f=void 0;f=evalFile("{file_path}/ext1.js")}',
+        {},
+        { 'ext1.js': '{ a: [1, 2, 3] }' },
+      ),
     );
     app.tick();
     const a = app.checkpoint('a').live;
@@ -288,7 +313,10 @@ describe('App memory', () => {
 
   it('enforces memoryLimit above the baseline', async () => {
     const app = await App.load(
-      pkg(['evaluate'], 'var held=[];return function(){try{for(;;)held.push(new Uint8Array(1000))}catch(e){return held.length}}'),
+      pkg(
+        ['evaluate'],
+        'var held=[];return function(){try{for(;;)held.push(new Uint8Array(1000))}catch(e){return held.length}}',
+      ),
       { memoryLimit: 10 * 1024 },
     );
     const n = app.call('evaluate') as number;
