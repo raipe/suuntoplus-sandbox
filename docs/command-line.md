@@ -9,8 +9,10 @@ onExerciseStart, getUserInterface, the scripts of the template it names (without
 evaluate, timers and subscriptions, onExerciseEnd and getSummaryOutputs, and prints:
 
 - memory at checkpoints: bytes held after GC, the peak since the previous checkpoint, the largest single block
+  and the largest engine block (a value stack or the string table, which grow with what the engine does, such
+  as deep calls or `Array.prototype.join`)
 - per callback and script (template scripts, timers, subscriptions): calls, errors, peak, largest block,
-  allocations
+  largest engine block, allocations
 - growth per tick over the second half of the run (a leak indicator)
 - outputs, trace/systemEvent output, resources the app read that had no value, and the watch functions the
   app called that are approximated or not simulated yet

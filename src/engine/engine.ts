@@ -43,8 +43,13 @@ export interface MemoryStats {
   allocations: number;
   /** Bytes requested by those, cumulative. */
   allocatedTotal: number;
-  /** Largest single request since the last `resetPeak()`. */
+  /** Largest single request since the last `resetPeak()`, apart from the engine's own blocks. */
   largestRequest: number;
+  /**
+   * Largest single request for one of the engine's own blocks since the last `resetPeak()`: a value
+   * stack, which grows with call depth and with builtins such as `Array.prototype.join`, or the string table.
+   */
+  largestEngineRequest: number;
   /** Allocations refused because of the heap limit. */
   refused: number;
 }
@@ -151,6 +156,8 @@ interface EngineModule {
 
 const AS_REF = 1;
 const KIND: Record<SourceKind, number> = { program: 0, functionBody: 1, expression: 2 };
+/** Number of doubles engine_stats writes. */
+const STATS_SLOTS = 8;
 const encoder = new TextEncoder();
 
 export class Engine {
@@ -171,7 +178,7 @@ export class Engine {
     this.m = m;
     this.variant = variant;
     this.global = new JsRef(this, 0);
-    this.statsPtr = m._malloc(7 * 8);
+    this.statsPtr = m._malloc(STATS_SLOTS * 8);
     m.hostCall = (id, ptr, len) => this.hostCall(id, ptr, len);
   }
 
@@ -296,7 +303,7 @@ export class Engine {
     this.m._engine_gc();
   }
 
-  /** Starts a new peak window: `peak` = current `live`, `largestRequest` = 0. */
+  /** Starts a new peak window: `peak` = current `live`, `largestRequest` and `largestEngineRequest` = 0. */
   resetPeak(): void {
     this.check();
     this.m._engine_reset_peak();
@@ -311,7 +318,7 @@ export class Engine {
   stats(): MemoryStats {
     this.check();
     this.m._engine_stats(this.statsPtr);
-    const f = new Float64Array(this.m.HEAPU8.buffer, this.statsPtr, 7);
+    const f = new Float64Array(this.m.HEAPU8.buffer, this.statsPtr, STATS_SLOTS);
     return {
       live: f[0]!,
       peak: f[1]!,
@@ -320,6 +327,7 @@ export class Engine {
       allocatedTotal: f[4]!,
       largestRequest: f[5]!,
       refused: f[6]!,
+      largestEngineRequest: f[7]!,
     };
   }
 

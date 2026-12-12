@@ -26,7 +26,7 @@
 // /Dev/Time is UTC seconds; /Dev/Time/LocalTime is that plus utcOffset, and /Dev/Time/LocalTime/Min the
 // same at the start of its minute (so it changes once a minute). The memory pool resources (/Ui/Script/MemoryPool/*) have no value: apps
 // cannot read them on the watch.
-import { Engine, JsRef, type EngineVariant, type HeapWalk, type JsValue } from '../engine/engine.ts';
+import { Engine, JsRef, type EngineVariant, type HeapWalk, type JsValue, type MemoryStats } from '../engine/engine.ts';
 import { CALLBACKS, readFea, type CallbackName, type FeaPackage, type Manifest } from './fea.ts';
 import { describe, installNatives, type LogEntry, type LogKind, type NativeHost } from './natives.ts';
 import { normalizePath, Resources, type ResourceValue } from './resources.ts';
@@ -80,8 +80,10 @@ export interface Checkpoint {
   live: number;
   /** Highest bytes held at any moment since the previous checkpoint (garbage included). */
   peak: number;
-  /** Largest single allocation since the previous checkpoint. */
+  /** Largest single allocation since the previous checkpoint, apart from the engine's own blocks. */
   largestRequest: number;
+  /** Largest single allocation for one of the engine's own blocks (a value stack, the string table). */
+  largestEngineRequest: number;
   /** Number of allocations since the previous checkpoint. */
   allocations: number;
   /** What `live` consists of, if the app was loaded with `breakdown: true`. */
@@ -93,8 +95,10 @@ export interface CallbackStats {
   errors: number;
   /** Highest bytes above the baseline during any call (garbage included). */
   maxPeak: number;
-  /** Largest single allocation in any call. */
+  /** Largest single allocation in any call, apart from the engine's own blocks. */
   maxLargestRequest: number;
+  /** Largest single allocation for one of the engine's own blocks (a value stack, the string table) in any call. */
+  maxLargestEngineRequest: number;
   /** Most allocations in one call. */
   maxAllocations: number;
 }
@@ -213,7 +217,7 @@ export class App {
   private readonly missing = new Set<string>();
   private readonly checkpoints: Checkpoint[] = [];
   private readonly callbackStats: Record<string, CallbackStats> = {};
-  private window = { peak: 0, largestRequest: 0, allocations: 0 };
+  private window = { peak: 0, largestRequest: 0, largestEngineRequest: 0, allocations: 0 };
   private baselineWalk: HeapWalk = { live: 0, items: [] };
   private breakdownAtCheckpoints = false;
   private gcAfterScripts = false;
@@ -309,8 +313,7 @@ export class App {
       app.baselineWalk = engine.heapWalk();
       app.breakdownAtCheckpoints = options.breakdown ?? false;
       app.gcAfterScripts = options.gcAfterScripts ?? false;
-      engine.resetPeak();
-      app.window = { peak: s.live, largestRequest: 0, allocations: s.allocations };
+      app.startWindow(s);
       if (options.memoryLimit !== undefined) engine.setHeapLimit(app.baseline + options.memoryLimit);
 
       const main = engine.evaluate(pkg.mainJs, { kind: 'functionBody', name: 'main.js', asRef: true }) as JsRef;
@@ -481,13 +484,18 @@ export class App {
       live: s.live - this.baseline,
       peak: Math.max(this.window.peak, s.live) - this.baseline,
       largestRequest: this.window.largestRequest,
+      largestEngineRequest: this.window.largestEngineRequest,
       allocations: s.allocations - this.window.allocations,
     };
     if (this.breakdownAtCheckpoints) cp.breakdown = computeBreakdown(this.baselineWalk, this.engine.heapWalk());
     this.checkpoints.push(cp);
-    this.window = { peak: s.live, largestRequest: 0, allocations: s.allocations };
-    this.engine.resetPeak();
+    this.startWindow(s);
     return cp;
+  }
+
+  private startWindow(s: MemoryStats): void {
+    this.window = { peak: s.live, largestRequest: 0, largestEngineRequest: 0, allocations: s.allocations };
+    this.engine.resetPeak();
   }
 
   /**
@@ -766,7 +774,7 @@ export class App {
   private runScript<T>(label: string, run: () => T): T {
     this.absorbPeak();
     const before = this.engine.stats();
-    const stats = (this.callbackStats[label] ??= { calls: 0, errors: 0, maxPeak: 0, maxLargestRequest: 0, maxAllocations: 0 });
+    const stats = (this.callbackStats[label] ??= { calls: 0, errors: 0, maxPeak: 0, maxLargestRequest: 0, maxLargestEngineRequest: 0, maxAllocations: 0 });
     stats.calls++;
     const outer = this.running;
     this.running = label;
@@ -783,6 +791,7 @@ export class App {
       const after = this.engine.stats();
       stats.maxPeak = Math.max(stats.maxPeak, after.peak - this.baseline);
       stats.maxLargestRequest = Math.max(stats.maxLargestRequest, after.largestRequest);
+      stats.maxLargestEngineRequest = Math.max(stats.maxLargestEngineRequest, after.largestEngineRequest);
       stats.maxAllocations = Math.max(stats.maxAllocations, after.allocations - before.allocations);
       this.absorbPeak();
       if (this.gcAfterScripts && this.depth === 0) this.engine.gc();
@@ -812,6 +821,7 @@ export class App {
     const s = this.engine.stats();
     this.window.peak = Math.max(this.window.peak, s.peak);
     this.window.largestRequest = Math.max(this.window.largestRequest, s.largestRequest);
+    this.window.largestEngineRequest = Math.max(this.window.largestEngineRequest, s.largestEngineRequest);
     this.engine.resetPeak();
   }
 }

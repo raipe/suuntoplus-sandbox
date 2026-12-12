@@ -207,8 +207,9 @@ Findings to follow up:
   Duktape's value stack grew and is only shrunk by a mark-and-sweep GC. Joining large arrays may cost
   apps far more than the result string. Found while writing a calibration app; the watch should behave the same
   if its engine matches.
-- **Engine blocks in "largest block".** evaluate's ~1 KB largest block is likely the value stack growing, not app
-  data. The breakdown shows stacks separately (`stacks`), but the per-callback "largest block" still mixes them.
+- **Engine blocks in "largest block"** (fixed 2026-12-12). evaluate's ~1 KB largest block was the value stack
+  growing, not app data. Value stacks and the string table are now reported apart ("engine block",
+  `largestEngineRequest`). When an app runs out of memory on the watch, either kind can be the failed `JSalloc`.
 - Device apps (`.dev`) run against a simulated BLE peripheral (`App.ble`), a real device, or a recorded trace.
 
 ## Open questions

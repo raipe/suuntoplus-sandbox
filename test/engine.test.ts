@@ -217,6 +217,21 @@ describe('memory', () => {
   });
 
   for (const variant of ['lowmem', 'default'] as const) {
+    it(`counts value stack growth as an engine request, not the largest request (${variant})`, async () => {
+      const engine = await Engine.create({ variant });
+      engine.resetPeak();
+      // join pushes every element onto the value stack: it grows far beyond the 2,000-character result.
+      engine.evaluate('var s = new Array(2001).join("x");');
+      const s = engine.stats();
+      assert.ok(s.largestEngineRequest > 8000, `engine request ${s.largestEngineRequest}`);
+      assert.ok(s.largestRequest >= 2000 && s.largestRequest < 2100, `largest request ${s.largestRequest}`);
+      engine.resetPeak();
+      assert.equal(engine.stats().largestEngineRequest, 0);
+      engine.dispose();
+    });
+  }
+
+  for (const variant of ['lowmem', 'default'] as const) {
     it(`keeps data intact through allocation churn (${variant})`, async () => {
       // Mixed sizes freed in pseudo-random order, growing arrays and strings: exercises the allocator's
       // splitting, merging and in-place growth (lowmem has its own arena allocator).

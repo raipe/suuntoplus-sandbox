@@ -248,20 +248,21 @@ async function main(): Promise<number> {
     console.log('\nMemory above the baseline (bytes)');
     console.log(
       table([
-        ['checkpoint', 'live after GC', 'peak since previous', 'largest block', 'allocations'],
-        ...memory.checkpoints.map((c) => [c.label, n(c.live), n(c.peak), n(c.largestRequest), n(c.allocations)]),
+        ['checkpoint', 'live after GC', 'peak since previous', 'largest block', 'engine block', 'allocations'],
+        ...memory.checkpoints.map((c) => [c.label, n(c.live), n(c.peak), n(c.largestRequest), n(c.largestEngineRequest), n(c.allocations)]),
       ]),
     );
     console.log('\nCallbacks');
     console.log(
       table([
-        ['callback', 'calls', 'errors', 'peak', 'largest block', 'allocations/call'],
+        ['callback', 'calls', 'errors', 'peak', 'largest block', 'engine block', 'allocations/call'],
         ...Object.entries(memory.callbacks).map(([name, s]) => [
           name,
           n(s.calls),
           n(s.errors),
           n(s.maxPeak),
           n(s.maxLargestRequest),
+          n(s.maxLargestEngineRequest),
           n(s.maxAllocations),
         ]),
       ]),

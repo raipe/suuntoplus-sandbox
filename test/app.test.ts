@@ -274,6 +274,18 @@ describe('App memory', () => {
     app.dispose();
   });
 
+  it('reports value stack growth apart from the largest block', async () => {
+    const app = await App.load(pkg(['evaluate'], 'return function(){return new Array(2001).join("x").length}'));
+    app.tick();
+    const s = app.memory().callbacks.evaluate!;
+    assert.ok(s.maxLargestRequest < 2100, `largest block ${s.maxLargestRequest}`);
+    assert.ok(s.maxLargestEngineRequest > 8000, `engine block ${s.maxLargestEngineRequest}`);
+    const cp = app.checkpoint('after');
+    assert.equal(cp.largestRequest, s.maxLargestRequest);
+    assert.equal(cp.largestEngineRequest, s.maxLargestEngineRequest);
+    app.dispose();
+  });
+
   it('enforces memoryLimit above the baseline', async () => {
     const app = await App.load(
       pkg(['evaluate'], 'var held=[];return function(){try{for(;;)held.push(new Uint8Array(1000))}catch(e){return held.length}}'),

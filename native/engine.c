@@ -219,13 +219,37 @@ static void *raw_realloc(void *ptr, size_t req) {
 #endif
 
 static struct {
-  double live, peak, blocks, allocs, total, max_req, refused;
+  double live, peak, blocks, allocs, total, max_req, max_engine_req, refused;
   size_t limit;
 } st;
 
-static void note_grow(size_t req) {
+static duk_context *ctx;
+
+/* Whether ptr is one of the engine's own growing blocks: a running thread's value stack or the string
+ * table. They grow with what the engine does (deep calls, Array.prototype.join), not with what the app
+ * keeps, so they are counted apart from the app's largest request. */
+static int engine_block(void *ptr) {
+  if (!ctx) return 0;
+  duk_heap *heap = ((duk_hthread *) ctx)->heap;
+  if (ptr == (void *) heap->heap_thread->valstack) return 1;
+  if (heap->curr_thread && ptr == (void *) heap->curr_thread->valstack) return 1;
+#if defined(DUK_USE_STRTAB_PTRCOMP)
+  return ptr == (void *) heap->strtable16;
+#else
+  return ptr == (void *) heap->strtable;
+#endif
+}
+
+static void reset_peak(void) {
+  st.peak = st.live;
+  st.max_req = 0;
+  st.max_engine_req = 0;
+}
+
+static void note_grow(size_t req, int engine) {
   if (st.live > st.peak) st.peak = st.live;
-  if (req > st.max_req) st.max_req = (double) req;
+  double *max = engine ? &st.max_engine_req : &st.max_req;
+  if (req > *max) *max = (double) req;
   st.allocs++;
 }
 
@@ -238,7 +262,7 @@ static void *eng_alloc(void *ud, duk_size_t size) {
   st.blocks++;
   st.total += size;
   st.live += size;
-  note_grow(size);
+  note_grow(size, 0);
   return p;
 }
 
@@ -254,13 +278,14 @@ static void *eng_realloc(void *ud, void *ptr, duk_size_t size) {
   if (!ptr) return eng_alloc(ud, size);
   if (size == 0) { eng_free(ud, ptr); return NULL; }
   size_t old = raw_size(ptr);
+  int engine = size > old && engine_block(ptr);
   if (size > old && st.limit && st.live - old + size > st.limit) { st.refused++; return NULL; }
   void *n = raw_realloc(ptr, size);
   if (!n) { st.refused++; return NULL; }
   st.live = st.live - old + size;
   if (size > old) {
     st.total += size - old;
-    note_grow(size);
+    note_grow(size, engine);
   }
   return n;
 }
@@ -302,7 +327,6 @@ static void b_f64(bytes_t *b, double v) { b_put(b, &v, 8); }
  * References: an array in the heap stash, plus a free list in C memory
  * --------------------------------------------------------------------------------------------- */
 
-static duk_context *ctx;
 static uint32_t *free_ids;
 static size_t free_count, free_cap;
 static uint32_t next_id;
@@ -859,8 +883,7 @@ EXPORT int engine_init(double limit) {
   duk_gc(ctx, 0);
   duk_gc(ctx, 0);
   st.limit = (size_t) limit;
-  st.peak = st.live;
-  st.max_req = 0;
+  reset_peak();
   return 0;
 }
 
@@ -958,14 +981,12 @@ EXPORT void engine_gc(void) {
   duk_gc(ctx, 0);
 }
 
-EXPORT void engine_reset_peak(void) {
-  st.peak = st.live;
-  st.max_req = 0;
-}
+EXPORT void engine_reset_peak(void) { reset_peak(); }
 
 EXPORT void engine_set_limit(double limit) { st.limit = (size_t) limit; }
 
-/* out[0..6]: live, peak, blocks, allocations, total allocated, largest request, refused. */
+/* out[0..7]: live, peak, blocks, allocations, total allocated, largest request, refused, largest request
+ * for an engine block (see engine_block). */
 EXPORT void engine_stats(double *out) {
   out[0] = st.live;
   out[1] = st.peak;
@@ -974,6 +995,7 @@ EXPORT void engine_stats(double *out) {
   out[4] = st.total;
   out[5] = st.max_req;
   out[6] = st.refused;
+  out[7] = st.max_engine_req;
 }
 
 /* ------------------------------------------------------------------------------------------------

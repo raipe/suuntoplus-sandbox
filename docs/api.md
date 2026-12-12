@@ -92,8 +92,9 @@ engine.dispose();
   requested with `asRef: true`, come back as a `JsRef`; release it when done, it keeps the value alive.
 - `call`, `get`, `set` work on references. `engine.global` is the global object.
 - `defineFunction(target, name, fn)` installs a host function. Host functions can call back into the engine.
-- `stats()` gives live bytes, peak, blocks, allocation counts, the largest request and refused allocations
-  (requested sizes, allocator overhead excluded). `resetPeak()`, `gc()`, `setHeapLimit()`, `layout()`.
+- `stats()` gives live bytes, peak, blocks, allocation counts, the largest request, the largest request for
+  one of the engine's own blocks (a value stack or the string table) and refused allocations (requested sizes,
+  allocator overhead excluded). `resetPeak()`, `gc()`, `setHeapLimit()`, `layout()`.
 - `heapWalk()` lists every string, object and buffer with its bytes, a description and, for functions and
   code, the source it was compiled from (the `name` given to `evaluate`).
 
