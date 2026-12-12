@@ -2,8 +2,6 @@
 
 ## 0.1.0 (unreleased)
 
-First release.
-
 - **Engine**: Duktape 2.7.0 compiled to WebAssembly, in Duktape's low-memory configuration (the closest
   known match to the watch) and its stock configuration (an upper bound). Every byte the engine allocates
   is counted, with an optional heap limit.

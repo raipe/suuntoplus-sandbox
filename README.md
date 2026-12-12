@@ -9,8 +9,8 @@ app's logic without a watch.
 **Unofficial.** Not affiliated with or endorsed by Suunto. SuuntoPlus is a trademark of Suunto.
 
 Status: Apps run their callbacks, resources, timers, the scripts of their templates and BLE (`appConn`, with a
-simulated peripheral, a real device, or a recorded session); nothing is rendered. The figures are close to the watch's but not calibrated against it: see
-[How close to the watch](docs/accuracy.md). Plans are in [PLAN.md](PLAN.md).
+simulated peripheral, a real device, or a recorded session); nothing is rendered. The figures are close to the
+watch's but not calibrated against it: see [How close to the watch](docs/accuracy.md). Plans are in [PLAN.md](PLAN.md).
 
 ## Install
 
@@ -52,9 +52,9 @@ app.dispose();
 
 The engine is Duktape, as on the watch; its low-memory configuration matches the watch's buffer headers to the
 byte. The figures are not calibrated against a watch, and how much heap an app gets there and how its
-allocator behaves are not known, so treat them as a close estimate for comparing versions of an app and finding what takes memory, and test on a
-watch before relying on an app. See [How close to the watch](docs/accuracy.md), and how to
-[help calibrate](docs/accuracy.md#help-calibrate) with a watch's out-of-memory log lines.
+allocator behaves are not known, so treat them as a close estimate for comparing versions of an app and finding
+what takes memory, and test on a watch before relying on an app. See [How close to the watch](docs/accuracy.md),
+and how to [help calibrate](docs/accuracy.md#help-calibrate) with a watch's out-of-memory log lines.
 
 ## Development
 
