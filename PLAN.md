@@ -108,7 +108,9 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
 
 6. **Real BLE devices** (done 2026-12-07): `appConn` over a `Peripheral` (simulated, Web Bluetooth, recording,
    replay), disconnects and failures, real-time mode; `--ble-device`, `--record`, `--ble-replay` (see
-   Decisions). Checked with a scan on Windows; not yet with a connected device.
+   Decisions). Checked on Windows 11 with a Polar H7 on 2026-12-08: connect, register, notifications on, 24
+   heart rate notifications in 28 s, recorded and replayed (now the `hr-trace.json` fixture). Not checked
+   yet: a device switched off mid-session, and connecting again after it.
 
 ## Decisions
 
@@ -139,8 +141,9 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
   binaries, Windows included, and scanned on Windows 11. A device is chosen with `deviceFound(device) =>
   boolean`; `requestDevice` rejects with "no devices found" after `scanTime` (10 s); only the filter's services
   and `optionalServices` are granted (all of them if both are empty). `@abandonware/noble` was ruled out: on
-  Windows it needs a WinUSB dongle. An optional dependency, loaded only by `--ble-device`. Not checked yet:
-  notifications, `gattserverdisconnected` when a device is switched off, `gatt.connect()` again after it.
+  Windows it needs a WinUSB dongle. An optional dependency, loaded only by `--ble-device`. Notifications
+  work (Polar H7, 2026-12-08). Not checked yet: `gattserverdisconnected` when a device is switched off,
+  `gatt.connect()` again after it.
 
 ## Measurements so far
 

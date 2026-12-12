@@ -64,11 +64,11 @@ describe('command line', () => {
   });
 
   it('replays a BLE trace', () => {
-    // evaluate connects at tick 1 (1000 ms); notifications follow at 3000 + 1000 i ms after it, so tick 8
-    // (8000 ms) has i = 4: hr 124. The app runs from tick 4.
-    const r = run(file('hrdevice.dev'), '--ticks', '8', '--ble-replay', file('hr-trace.json'));
+    // A recording from a Polar H7. evaluate connects at tick 1 (1000 ms), and notifications arrive at their
+    // recorded time after it: hr 61, recorded at 19105 ms, arrives at 20105 ms, so tick 20 still has 62.
+    const r = run(file('hrdevice.dev'), '--ticks', '21', '--ble-replay', file('hr-trace.json'));
     assert.equal(r.status, 0, r.stderr);
-    assert.match(r.stdout, /Outputs: con=1, hr=124/);
+    assert.match(r.stdout, /Outputs: con=1, hr=61/);
   });
 
   it('refuses a file that is not a trace', () => {
