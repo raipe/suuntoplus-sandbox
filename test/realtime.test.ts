@@ -4,16 +4,23 @@ import { describe, it } from 'node:test';
 import { App, runDefaultScenario, runDefaultScenarioRealtime, runRealtime, type Clock } from '../src/index.ts';
 import { pkg, traces } from './helpers.ts';
 
-/** A clock whose sleeps take no time: each moves `t` forward and is recorded. */
+/**
+ * A clock whose sleeps take no time: each moves `t` forward and is recorded. `oversleep` maps a sleep's
+ * index to extra milliseconds it takes, as when the computer is suspended during it.
+ */
 class FakeClock implements Clock {
   t = 0;
   readonly sleeps: number[] = [];
+  private readonly oversleep: Record<number, number>;
+  constructor(oversleep: Record<number, number> = {}) {
+    this.oversleep = oversleep;
+  }
   now(): number {
     return this.t;
   }
   async sleep(ms: number): Promise<void> {
+    this.t += Math.max(0, ms) + (this.oversleep[this.sleeps.length] ?? 0);
     this.sleeps.push(ms);
-    this.t += ms;
   }
 }
 
@@ -38,6 +45,23 @@ describe('real time', () => {
     await runRealtime(app, { seconds: 3, clock });
     assert.deepEqual(clock.sleeps, [1000, 500, 500, 1000]);
     assert.deepEqual(traces(app), ['eval', 'timer', 'eval', 'eval']);
+    app.dispose();
+  });
+
+  it('skips time the wall clock jumps ahead by, instead of catching up', async () => {
+    const app = await App.load(pkg(['evaluate'], TIMER_APP));
+    const clock = new FakeClock({ 1: 60_000 });
+    await runRealtime(app, { seconds: 4, clock });
+    assert.deepEqual(clock.sleeps, [1000, 1000, 1000, 1000]);
+    assert.equal(app.time, 4000);
+    app.dispose();
+  });
+
+  it('catches up lateness within a tick', async () => {
+    const app = await App.load(pkg(['evaluate'], TIMER_APP));
+    const clock = new FakeClock({ 0: 300 });
+    await runRealtime(app, { seconds: 3, clock });
+    assert.deepEqual(clock.sleeps, [1000, 700, 1000]);
     app.dispose();
   });
 

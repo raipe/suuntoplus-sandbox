@@ -4,6 +4,8 @@
 // from a real device arrive between those calls and run at once (see App: events from outside a script).
 import type { App } from './app.ts';
 
+const TICK_MS = 1000;
+
 export interface Clock {
   /** Milliseconds. */
   now(): number;
@@ -43,13 +45,20 @@ export interface RealtimeOptions {
 export async function runRealtime(app: App, options: RealtimeOptions): Promise<number> {
   const clock = options.clock ?? systemClock;
   const signal = options.signal;
-  const wallStart = clock.now();
-  const appStart = app.time;
-  /** Sleeps until the app's time `appMs` is reached on the wall clock. */
-  const until = (appMs: number) => clock.sleep(wallStart + (appMs - appStart) - clock.now(), signal);
+  /** Wall time minus app time: the app's time `t` is due at wall time `wallOffset + t`. */
+  let wallOffset = clock.now() - app.time;
+  /**
+   * Sleeps until the app's time `appMs` is reached on the wall clock. Lateness of up to a tick is caught
+   * up; beyond that (e.g. the computer was suspended) the app's clock resumes from now, skipping the gap.
+   */
+  const until = (appMs: number) => {
+    const now = clock.now();
+    if (wallOffset + app.time < now - TICK_MS) wallOffset = now - app.time;
+    return clock.sleep(wallOffset + appMs - now, signal);
+  };
   let ticks = 0;
   for (let s = 1; s <= options.seconds; s++) {
-    const end = (Math.floor(app.time / 1000) + 1) * 1000;
+    const end = (Math.floor(app.time / TICK_MS) + 1) * TICK_MS;
     for (let due = app.nextTimerDue(); due !== undefined && due < end; due = app.nextTimerDue()) {
       await until(due);
       if (signal?.aborted) return ticks;
