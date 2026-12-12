@@ -109,8 +109,12 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
 6. **Real BLE devices** (done 2026-12-07): `appConn` over a `Peripheral` (simulated, Web Bluetooth, recording,
    replay), disconnects and failures, real-time mode; `--ble-device`, `--record`, `--ble-replay` (see
    Decisions). Checked on Windows 11 with a Polar H7 on 2026-12-08: connect, register, notifications on, 24
-   heart rate notifications in 28 s, recorded and replayed (now the `hr-trace.json` fixture). Not checked
-   yet: a device switched off mid-session, and connecting again after it.
+   heart rate notifications in 28 s, recorded and replayed (now the `hr-trace.json` fixture). On
+   2026-12-12, with the strap unclipped or its battery out mid-session: notifications stopped, but no
+   disconnect ever reached the app, not even with the strap paired and Windows showing the disconnect and
+   the reconnect; no notifications came after the reconnect either. The strap's first notification also
+   arrived before `startNotifications` resolved, and appConn dropped it; such notifications are now held
+   until 109.
 
 ## Decisions
 
@@ -142,8 +146,11 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
   boolean`; `requestDevice` rejects with "no devices found" after `scanTime` (10 s); only the filter's services
   and `optionalServices` are granted (all of them if both are empty). `@abandonware/noble` was ruled out: on
   Windows it needs a WinUSB dongle. An optional dependency, loaded only by `--ble-device`. Notifications
-  work (Polar H7, 2026-12-08). Not checked yet: `gattserverdisconnected` when a device is switched off,
-  `gatt.connect()` again after it.
+  work (Polar H7, 2026-12-08). Remote disconnects are never reported (2026-12-12): 7.1.1 fires
+  `gattserverdisconnected` only from `gatt.disconnect()` and never subscribes to the native
+  `AdapterEmitter.addDisconnect`, so `gatt.connected` stays true after the device is gone. The reconnect
+  path in `ble-web.ts` has therefore never run against a real device. To be reported upstream
+  (thegecko/webbluetooth-rs); no workaround, since the package's emitter is private.
 
 ## Measurements so far
 
