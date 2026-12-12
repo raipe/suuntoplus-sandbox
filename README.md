@@ -3,6 +3,9 @@
 Runs built SuuntoPlus apps (`.fea`, or `.dev` for device apps) in Duktape, the watch's JavaScript engine,
 compiled to WebAssembly, and measures their memory. Usable from TypeScript (tests, simulators) and as a command.
 
+Use it to see how much memory an app needs and what takes it, to compare versions of an app, and to test an
+app's logic without a watch.
+
 **Unofficial.** Not affiliated with or endorsed by Suunto. SuuntoPlus is a trademark of Suunto.
 
 Status: Apps run their callbacks, resources, timers, the scripts of their templates and BLE (`appConn`, with a
@@ -47,9 +50,9 @@ app.dispose();
 
 ## How close to the watch
 
-The engine is Duktape, as on the watch, in its low-memory configuration, whose buffer sizes match the watch's
-to the byte. How much heap an app gets on the watch and how its allocator behaves are not known, so treat the
-figures as a close estimate for comparing versions of an app and finding what takes memory, and test on a
+The engine is Duktape, as on the watch; its low-memory configuration matches the watch's buffer headers to the
+byte. The figures are not calibrated against a watch, and how much heap an app gets there and how its
+allocator behaves are not known, so treat them as a close estimate for comparing versions of an app and finding what takes memory, and test on a
 watch before relying on an app. See [How close to the watch](docs/accuracy.md), and how to
 [help calibrate](docs/accuracy.md#help-calibrate) with a watch's out-of-memory log lines.
 
