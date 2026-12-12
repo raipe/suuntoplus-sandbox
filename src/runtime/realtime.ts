@@ -2,9 +2,7 @@
 //
 // Each second runs one tick(); a timer due within the second fires at its time through advance(). Events
 // from a real device arrive between those calls and run at once (see App: events from outside a script).
-import type { App } from './app.ts';
-
-const TICK_MS = 1000;
+import { TICK_MS, type App } from './app.ts';
 
 export interface Clock {
   /** Milliseconds. */

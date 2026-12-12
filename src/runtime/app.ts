@@ -117,6 +117,7 @@ const EVENT_PATH = '/Zapp/0/Event';
 const LAP_PATH = '/Activity/Trigger';
 const OUTPUT_PREFIX = '/Zapp/0/Output/';
 const MAX_TASKS_PER_FLUSH = 10000;
+export const TICK_MS = 1000;
 
 type Task =
   | { kind: 'callback'; callback: CallbackName; eventId?: number }
@@ -364,7 +365,7 @@ export class App {
    */
   tick(seconds = 1): void {
     for (let i = 0; i < seconds; i++) {
-      this.timeMs = (Math.floor(this.timeMs / 1000) + 1) * 1000;
+      this.timeMs = (Math.floor(this.timeMs / TICK_MS) + 1) * TICK_MS;
       for (const path of this.resources.dynamicPaths()) this.resourceChanged(path);
       this.appConn.advance(this.timeMs);
       if (this.has('evaluate')) this.enqueue({ kind: 'callback', callback: 'evaluate' });
