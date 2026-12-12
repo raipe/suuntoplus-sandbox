@@ -214,7 +214,8 @@ export class WebBluetoothPeripheral implements Peripheral {
     this.onDevice?.(this.device!);
     try {
       this.server = await this.dev.gatt!.connect();
-    } catch {
+    } catch (e) {
+      this.host?.log(`connecting: ${String(e)}`);
       this.emit(CONNECTION_CHAR_ID, BLE_EVENT.CONNECT_FAILED);
       return;
     }

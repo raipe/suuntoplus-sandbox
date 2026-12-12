@@ -80,12 +80,13 @@ describe('Web Bluetooth peripheral', () => {
     assert.deepEqual(s.ids(), [111, 100]);
   });
 
-  it('answers 112 when the device does not connect', async () => {
+  it('answers 112 when the device does not connect, and logs why', async () => {
     const s = setup();
     s.bt.connectFailures = 1;
     s.p.request(CONNECT);
     await settle();
     assert.deepEqual(s.events, [{ charId: -1, eventId: 112 }]);
+    assert.deepEqual(s.logs, ['connecting: Error: connect failed']);
   });
 
   it('registers, enables notifications, reads, writes and notifies', async () => {

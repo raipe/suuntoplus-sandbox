@@ -150,7 +150,8 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
   `gattserverdisconnected` only from `gatt.disconnect()` and never subscribes to the native
   `AdapterEmitter.addDisconnect`, so `gatt.connected` stays true after the device is gone. The reconnect
   path in `ble-web.ts` has therefore never run against a real device. To be reported upstream
-  (thegecko/webbluetooth-rs); no workaround, since the package's emitter is private.
+  (thegecko/webbluetooth-rs). Subscribing to the package's own emitter in a local patch did not help: its
+  disconnect callback never ran on Windows, so the native side does not report it either.
 
 ## Measurements so far
 
