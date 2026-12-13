@@ -41,6 +41,11 @@ describe('graph range', () => {
     assertRange(graphRange([0, 10], o), 0, 11);
   });
 
+  it('keeps a fixed end that the data does not reach, with the other end beyond it', () => {
+    assertRange(graphRange([80, 85], { min: 100, minType: 'fixed', maxType: 'autoscale', slack: 0 }), 100, 120);
+    assertRange(graphRange([80, 85], { max: 50, minType: 'autoscale', maxType: 'fixed', slack: 0 }), 40, 50);
+  });
+
   it('widens a range of equal samples', () => {
     assertRange(graphRange([2, 2], auto), 1.8, 2.2);
     assertRange(graphRange([0], auto), -1, 1);
@@ -182,6 +187,21 @@ describe('graphs in an app', () => {
         ['ui', 'graph attribute max: not a number'],
         ['unimplemented', 'graph type "pie"'],
       ],
+    );
+    app.dispose();
+  });
+
+  it('gives a reason for script, empty and multiple inputs', async () => {
+    const app = await appWith(
+      lineGraph('(x =&gt; x * 2)') + lineGraph('-') + lineGraph('/A /B') + lineGraph('/A (x =&gt; [1, 2][x])'),
+    );
+    assert.deepEqual(
+      app.ui.graphs.map((g) => g.unsupported),
+      ['script input', 'input -', 'multiple inputs', 'multiple inputs'],
+    );
+    assert.deepEqual(
+      app.log.filter((e) => e.text.includes('graph')).map((e) => e.text),
+      ['graph script input', 'graph input -', 'graph multiple inputs', 'graph multiple inputs'],
     );
     app.dispose();
   });

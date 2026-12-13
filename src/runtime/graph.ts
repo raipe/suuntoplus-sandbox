@@ -53,8 +53,9 @@ export interface GraphData {
  * The Y range for the samples. Each end: autoscale follows the data (the suggestion only when there are
  * no samples); flexible is the suggestion, moved out to include the data; fixed is the suggestion. An
  * end without a suggestion is autoscale. Ends that are not fixed then widen by slack times the range.
- * A range of zero height is widened by 10% of its value (1 at zero) each way. Undefined when there are
- * no samples and no suggestions.
+ * An end beyond a fixed end (data that does not reach a fixed minimum) is moved onto it. A range of zero
+ * height is widened by 10% of its value (1 at zero) each way, or twice that on the side that is not fixed
+ * when only one is. Undefined when there are no samples and no suggestions.
  */
 export function graphRange(samples: readonly (number | null)[], o: GraphRangeOptions): GraphRange | undefined {
   const data = samples.filter((s): s is number => s !== null);
@@ -75,12 +76,44 @@ export function graphRange(samples: readonly (number | null)[], o: GraphRangeOpt
   const margin = o.slack * (max - min);
   if (!bottom.fixed) min -= margin;
   if (!top.fixed) max += margin;
+  if (min > max) {
+    if (bottom.fixed) max = min;
+    else min = max;
+  }
   if (min === max) {
     const d = min === 0 ? 1 : Math.abs(min) * 0.1;
-    min -= d;
-    max += d;
+    if (bottom.fixed && !top.fixed) max += 2 * d;
+    else if (top.fixed && !bottom.fixed) min -= 2 * d;
+    else {
+      min -= d;
+      max += d;
+    }
   }
   return { min, max };
+}
+
+/**
+ * Why a subscribe graph's input is not simulated, or undefined for a single resource path: "multiple
+ * inputs" for several space-separated sources (spaces inside parentheses do not separate), "script input"
+ * for a parenthesized script, "input -" for the empty placeholder.
+ */
+export function unsupportedGraphInput(input: string | undefined): string | undefined {
+  const sources: string[] = [];
+  let depth = 0;
+  let current = '';
+  for (const ch of (input ?? '').trim()) {
+    if (ch === '(') depth++;
+    else if (ch === ')') depth = Math.max(0, depth - 1);
+    if (/\s/.test(ch) && depth === 0) {
+      if (current) sources.push(current);
+      current = '';
+    } else current += ch;
+  }
+  if (current) sources.push(current);
+  if (sources.length > 1) return 'multiple inputs';
+  if (sources[0]?.startsWith('(')) return 'script input';
+  if (sources[0] === '-') return 'input -';
+  return undefined;
 }
 
 /**

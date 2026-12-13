@@ -41,7 +41,7 @@ import {
   type TemplateGraph,
   type TemplateScript,
 } from './template.ts';
-import { GRAPH_WINDOW, graphRange, gridLabels, type GraphData } from './graph.ts';
+import { GRAPH_WINDOW, graphRange, gridLabels, unsupportedGraphInput, type GraphData } from './graph.ts';
 import { Formatter, type FormatSpec, type UnitSystem } from './format.ts';
 import { computeBreakdown, type Breakdown } from './breakdown.ts';
 import { Ble, type Peripheral } from './ble.ts';
@@ -724,9 +724,13 @@ export class App {
       const data: GraphData = { type: g.type ?? '', samples: [], window: GRAPH_WINDOW, gridLabels: [] };
       if (g.id !== undefined) data.id = g.id;
       if (g.fillReference !== undefined) data.fillReference = g.fillReference;
+      const badInput = unsupportedGraphInput(g.input);
       if (g.inputType !== 'subscribe') {
         this.addLog('unimplemented', `graph inputType "${g.inputType}"`);
         data.unsupported = g.inputType;
+      } else if (badInput) {
+        this.addLog('unimplemented', `graph ${badInput}`);
+        data.unsupported = badInput;
       } else if (!GRAPH_TYPES.has(g.type ?? '')) {
         this.addLog('unimplemented', `graph type "${g.type ?? '(none)'}"`);
         data.unsupported = `type ${g.type ?? '(none)'}`;
