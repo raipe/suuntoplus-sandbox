@@ -13,7 +13,8 @@ on the watch, so the sandbox is built from what can be observed:
   apps; estimates from watch logs and forum tests are around 28-37 KB), whether the firmware runs a GC
   between callbacks (`--gc-after-callbacks` gives the lower bound), and how the watch's allocator fragments:
   it needs contiguous free space, so a large block can fail while enough memory is free in total.
-- **Not simulated**: rendering (template scripts run, elements are not drawn), more than one BLE connection,
+- **Not simulated**: rendering (template scripts run, elements are not drawn; graphs get their data),
+  graphs with `get value` or `get compilation` input, more than one BLE connection,
   the accelerometer, `translate`, and the `auto` and `timediff` formats. In named formats, the `!` pattern
   specifier has no effect and a value beyond the last range uses the last range; whether the watch does
   the same is not known. With a real BLE device, the computer's Bluetooth stack stands in for the
@@ -24,6 +25,12 @@ on the watch, so the sandbox is built from what can be observed:
 - **Assumed for BLE**: a connect keeps searching until a device is found; two search parameters must both
   match; registrations and enabled notifications survive a reconnect; failed reconnect attempts are not shown
   to the app.
+- **Assumed for graphs**: a `subscribe` graph takes one sample per second, at the end of the tick, not on
+  every change of its input; graphs on uiViewSet pages that are not shown sample too; `REFRESH` does not
+  change a subscribe graph. Y range: `autoscale` follows the data (the suggested `min`/`max` only without
+  samples), `flexible` is the suggestion widened to the data, `fixed` is the suggestion; `slack` widens the
+  ends that are not fixed by that fraction of the range. A grid label without a known value format has at
+  most three significant digits. None of this is verified on a watch.
 
 Treat the figures as a close estimate for comparing versions of an app and finding what takes memory, and
 test on a watch before relying on an app.

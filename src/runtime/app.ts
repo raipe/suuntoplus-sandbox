@@ -32,7 +32,16 @@ import { StyleSheet } from './css.ts';
 import { describe, installNatives, type LogEntry, type LogKind, type NativeHost } from './natives.ts';
 import { normalizePath, Resources, type ResourceValue } from './resources.ts';
 import { AppStorage } from './storage.ts';
-import { arrowToFunction, templateEvals, templateScripts, type TemplateEval, type TemplateScript } from './template.ts';
+import {
+  arrowToFunction,
+  templateEvals,
+  templateGraphs,
+  templateScripts,
+  type TemplateEval,
+  type TemplateGraph,
+  type TemplateScript,
+} from './template.ts';
+import { GRAPH_WINDOW, graphRange, gridLabels, type GraphData } from './graph.ts';
 import { Formatter, type FormatSpec, type UnitSystem } from './format.ts';
 import { computeBreakdown, type Breakdown } from './breakdown.ts';
 import { Ble, type Peripheral } from './ble.ts';
@@ -137,6 +146,8 @@ interface View {
   builds: { fn?: JsRef; id?: string }[];
   /** Eval elements in document order, with the compiled function of an outputFormat script. */
   evals: (TemplateEval & { fn?: JsRef })[];
+  /** Graph elements in document order. */
+  graphs: TemplateGraph[];
   /** Subscriptions made by the view's scripts, dropped when it closes. */
   subscriptions: Set<number>;
 }
@@ -145,6 +156,9 @@ interface View {
  * Drawing context for canvas build functions: the drawing state as properties, and measureText. The
  * drawing methods are native (see installCanvas): they record the calls in app.ui.canvases.
  */
+/** Graph types the sandbox keeps data for. */
+const GRAPH_TYPES = new Set(['line', 'bar', 'separate bars', 'dot line']);
+
 const CANVAS_CONTEXT = `({width:0,height:0,lineWidth:1,lineCap:'butt',strokeStyle:'#FFF',fillStyle:'#FFF',font:'',
 textAlign:'left',textBaseline:'top',
 measureText:function(t){return {width:String(t).length*10}}})`;
@@ -395,6 +409,7 @@ export class App {
       this.queueDueTimers();
       this.flush();
       this.updateFormats();
+      this.sampleGraphs();
     }
   }
 
@@ -437,6 +452,7 @@ export class App {
       scripts: templateScripts(xml),
       builds: [],
       evals: templateEvals(xml),
+      graphs: templateGraphs(xml),
       subscriptions: new Set(),
     };
     this.view = view;
@@ -456,6 +472,7 @@ export class App {
     for (const e of view.evals) if (e.script !== undefined) e.fn = compile(`${file} outputFormat`, e.script);
     this.refreshCanvases();
     this.updateFormats();
+    this.startGraphs();
   }
 
   /** Runs a button handler of the open view, such as ("up", "onClick"). Returns false if there is none. */
@@ -695,6 +712,46 @@ export class App {
       }
       const formatted = e.format && value !== undefined ? this.formatter.format(value, e.format) : undefined;
       return { input: e.input, format: e.format, value, ...formatted };
+    });
+  }
+
+  /** Empty graph data for the open view's graphs, then their first sample. */
+  private startGraphs(): void {
+    const view = this.view;
+    if (!view) return;
+    this.ui.graphs = view.graphs.map((g) => {
+      for (const name of g.invalid) this.addLog('ui', `graph attribute ${name}: not a number`);
+      const data: GraphData = { type: g.type ?? '', samples: [], window: GRAPH_WINDOW, gridLabels: [] };
+      if (g.id !== undefined) data.id = g.id;
+      if (g.fillReference !== undefined) data.fillReference = g.fillReference;
+      if (g.inputType !== 'subscribe') {
+        this.addLog('unimplemented', `graph inputType "${g.inputType}"`);
+        data.unsupported = g.inputType;
+      } else if (!GRAPH_TYPES.has(g.type ?? '')) {
+        this.addLog('unimplemented', `graph type "${g.type ?? '(none)'}"`);
+        data.unsupported = `type ${g.type ?? '(none)'}`;
+      }
+      return data;
+    });
+    this.sampleGraphs();
+  }
+
+  /** Adds the current input value to each simulated graph of the open view; a non-number is a gap (null). */
+  private sampleGraphs(): void {
+    const view = this.view;
+    if (!view) return;
+    this.ui.graphs = this.ui.graphs.map((data, i) => {
+      if (data.unsupported !== undefined) return data;
+      const g = view.graphs[i]!;
+      const value = g.input ? this.getResource(g.input) : undefined;
+      const sample = typeof value === 'number' && Number.isFinite(value) ? value : null;
+      const samples = [...data.samples, sample].slice(-GRAPH_WINDOW);
+      const range = graphRange(samples, g);
+      const labels = gridLabels(range, g.grid, this.formatter, g.valueFormat);
+      const next: GraphData = { ...data, samples, gridLabels: labels };
+      delete next.range;
+      if (range) next.range = range;
+      return next;
     });
   }
 

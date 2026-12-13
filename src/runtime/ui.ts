@@ -5,10 +5,12 @@
 //   styles     setStyle(target, property, value), latest per target and property
 //   commands   navigate/next/previous/first/last/open/close/select calls, in order, until taken
 //   canvases   the drawing calls of each canvas build function's latest run
+//   graphs     each graph element's samples, range and grid labels (see graph.ts)
 //
 // Targets are kept as the app passes them ("#id", "#feedback *", "uiViewSet"), without resolving them to
 // elements. All of it is cleared when a view opens or closes.
 import type { JsValue } from '../engine/engine.ts';
+import type { GraphData } from './graph.ts';
 
 export type UiCommandKind = 'navigate' | 'next' | 'previous' | 'first' | 'last' | 'open' | 'close' | 'select';
 
@@ -97,6 +99,8 @@ export class UiState {
   readonly styles = new Map<string, Map<string, string>>();
   /** By canvas build function, in document order. */
   canvases: CanvasDrawing[] = [];
+  /** By graph element, in document order; replaced, never changed, when a graph changes. */
+  graphs: GraphData[] = [];
   private commands: UiCommand[] = [];
 
   setText(target: string, text: string): void {
@@ -125,6 +129,7 @@ export class UiState {
     this.texts.clear();
     this.styles.clear();
     this.canvases = [];
+    this.graphs = [];
     this.commands = [];
   }
 }
