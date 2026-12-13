@@ -206,6 +206,25 @@ describe('graphs in an app', () => {
     app.dispose();
   });
 
+  it('separate bars without both a fill and a stroke colour keep their data but show no bars', async () => {
+    const colour = '<r>1</r><g>0</g><b>0</b>';
+    const bars = (style: string) =>
+      `<graph><type>separate bars</type><input>Zapp/{zapp_index}/Output/v</input><style>${style}</style></graph>`;
+    const fill = `<fill-color>${colour}</fill-color>`;
+    const app = await appWith(bars(fill) + bars(`${fill}<stroke-color>${colour}</stroke-color>`));
+    app.tick(2);
+    const [fillOnly, both] = app.ui.graphs;
+    assert.equal(fillOnly!.noMarks, 'separate bars need both a fill and a stroke colour');
+    assert.equal(fillOnly!.samples.length, 3);
+    assert.ok(fillOnly!.range);
+    assert.equal(both!.noMarks, undefined);
+    assert.deepEqual(
+      app.log.filter((e) => e.text.includes('graph')).map((e) => [e.kind, e.text]),
+      [['ui', 'graph separate bars need both a fill and a stroke colour']],
+    );
+    app.dispose();
+  });
+
   it('REFRESH leaves the samples of a subscribe graph', async () => {
     const app = await appWith(
       `${OUTPUT_GRAPH}<userInput><pushButton><name>up</name><onClick>control('#g','REFRESH');</onClick>` +

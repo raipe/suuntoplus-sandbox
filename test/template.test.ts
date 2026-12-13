@@ -59,6 +59,8 @@ describe('templates', () => {
         max: 1,
         slack: 0.1,
         id: 'g',
+        fill: false,
+        stroke: false,
         invalid: [],
       },
       {
@@ -70,9 +72,30 @@ describe('templates', () => {
         maxType: 'autoscale',
         min: 2,
         slack: 0,
+        fill: false,
+        stroke: false,
         invalid: ['max'],
       },
     ]);
+  });
+
+  it('notes whether a graph has a fill and a stroke colour', () => {
+    const style = (props: string) => `<graph><type>bar</type><input>/A</input><style>${props}</style></graph>`;
+    const colour = '<r>1</r><g>0</g><b>0</b>';
+    const xml =
+      '<uiView>' +
+      style(`<fill-color>${colour}</fill-color><stroke>${colour}</stroke>`) +
+      style(`<fill>${colour}</fill><stroke-width><pixel>2</pixel></stroke-width>`) +
+      style(`<stroke-color>${colour}</stroke-color>`) +
+      '</uiView>';
+    assert.deepEqual(
+      templateGraphs(xml).map((g) => [g.fill, g.stroke]),
+      [
+        [true, true],
+        [true, false],
+        [false, true],
+      ],
+    );
   });
 
   it('converts the documented "name => expression" form to ES5, and nothing else', () => {

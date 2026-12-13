@@ -734,6 +734,9 @@ export class App {
       } else if (!GRAPH_TYPES.has(g.type ?? '')) {
         this.addLog('unimplemented', `graph type "${g.type ?? '(none)'}"`);
         data.unsupported = `type ${g.type ?? '(none)'}`;
+      } else if (g.type === 'separate bars' && !(g.fill && g.stroke)) {
+        data.noMarks = 'separate bars need both a fill and a stroke colour';
+        this.addLog('ui', `graph ${data.noMarks}`);
       }
       return data;
     });

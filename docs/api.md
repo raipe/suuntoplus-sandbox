@@ -37,7 +37,8 @@ app.dispose();
   text), `texts` and `styles` (from `setText` and `setStyle`, by target), `takeCommands()` (`navigate`,
   `next`, `previous`, ... since the last call), `canvases` (the drawing calls of each canvas build,
   with the drawing state) and `graphs` (per graph element: its last 30 samples, one per tick, the Y range
-  and the grid labels; only `subscribe` graphs have samples, others say why in `unsupported`).
+  and the grid labels; only `subscribe` graphs have samples, others say why in `unsupported`; `noMarks` says
+  why a watch would draw only the grid).
   `graphRange` and `gridLabels` compute the range and labels on their own.
 - `formats` (option) are the named value formats (`Count_Threedigits`, `Speed_Threedigits`, ...) for evals
   and `formatValue`, as a `FormatSpec`: per format an input unit and, for metric and imperial, ranges

@@ -131,6 +131,10 @@ export interface TemplateGraph {
   slack: number;
   fillReference?: number;
   id?: string;
+  /** Whether its style sets fill-color or fill. */
+  fill: boolean;
+  /** Whether its style sets stroke-color or stroke. */
+  stroke: boolean;
   /** Number attributes that were present but not numbers, by name. */
   invalid: string[];
 }
@@ -146,6 +150,11 @@ export function templateGraphs(xml: string): TemplateGraph[] {
   };
   walk(parseXml(xml));
   return out;
+}
+
+function styled(el: XmlElement, ...properties: string[]): boolean {
+  const style = el.children.find((c) => c.name === 'style');
+  return style?.children.some((c) => properties.includes(c.name)) ?? false;
 }
 
 function graphOf(el: XmlElement): TemplateGraph {
@@ -166,6 +175,8 @@ function graphOf(el: XmlElement): TemplateGraph {
     minType: childText(el, 'minType') ?? 'autoscale',
     maxType: childText(el, 'maxType') ?? 'autoscale',
     slack: number('slack') ?? 0,
+    fill: styled(el, 'fill-color', 'fill'),
+    stroke: styled(el, 'stroke-color', 'stroke'),
     invalid,
   };
   for (const name of ['type', 'input', 'iterate', 'labels', 'valueFormat', 'id'] as const) {

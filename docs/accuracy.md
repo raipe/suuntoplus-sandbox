@@ -29,7 +29,9 @@ on the watch, so the sandbox is built from what can be observed:
   the same; `autoscale` follows the data, not the suggested `min`/`max`; `flexible` is the suggestion
   widened to the data; `fixed` is the suggestion, and a line leaves out values beyond it; bars start from
   the bottom of the graph and stop at a fixed maximum. For a value below a fixed minimum the watch draws a
-  slanted line that changes angle over time, which looks like a firmware bug.
+  slanted line that changes angle over time, which looks like a firmware bug. `separate bars` are drawn only
+  when the graph has both a fill and a stroke colour (checked with fixed ranges only); otherwise only the
+  grid shows.
 - **Assumed for graphs**: the sample is taken at the end of the tick; graphs on uiViewSet pages that are not
   shown sample too; `REFRESH` does not change a subscribe graph. Y range: the suggested `min`/`max` give the
   range only when there are no samples; `slack` widens the ends that are not fixed by that fraction of the

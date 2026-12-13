@@ -47,6 +47,11 @@ export interface GraphData {
   fillReference?: number;
   /** Why the graph has no data, when it is not simulated (such as "get value"). */
   unsupported?: string;
+  /**
+   * Why a watch draws no line or bars for the graph although it has data: separate bars need both a fill
+   * and a stroke colour. Grid lines and labels are still drawn.
+   */
+  noMarks?: string;
 }
 
 /**
