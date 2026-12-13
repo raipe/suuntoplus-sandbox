@@ -28,6 +28,7 @@
 // (/Ui/Script/MemoryPool/*) have no value: apps cannot read them on the watch.
 import { Engine, JsRef, type EngineVariant, type HeapWalk, type JsValue, type MemoryStats } from '../engine/engine.ts';
 import { CALLBACKS, readFea, type CallbackName, type FeaPackage, type Manifest } from './fea.ts';
+import { StyleSheet } from './css.ts';
 import { describe, installNatives, type LogEntry, type LogKind, type NativeHost } from './natives.ts';
 import { normalizePath, Resources, type ResourceValue } from './resources.ts';
 import { AppStorage } from './storage.ts';
@@ -71,6 +72,8 @@ export interface AppOptions {
   formats?: FormatSpec;
   /** Unit system the formats use; also /Settings/Unit/UnitsMode (0 metric, 1 imperial). Default metric. */
   unitSystem?: UnitSystem;
+  /** CSS texts of the display, in the order they apply, for getStyle('css:<selector>', property). */
+  css?: readonly string[];
 }
 
 /** Memory at a checkpoint. All byte figures are above the baseline. */
@@ -273,6 +276,7 @@ export class App {
 
       const log: LogEntry[] = [];
       let app: App | undefined;
+      const styleSheet = new StyleSheet(options.css);
       const host: NativeHost = {
         getResource: (path) => app!.getResource(path),
         putResource: (path, value) => app!.putResource(path, value),
@@ -289,6 +293,7 @@ export class App {
           return app!.ui;
         },
         format: (value, format) => app!.formatter.format(value, format)?.text,
+        cssValue: (selector, property) => styleSheet.get(selector, property),
       };
       installNatives({ engine, storage, files: pkg.files, host, log: (kind, text) => app!.addLog(kind, text) });
 

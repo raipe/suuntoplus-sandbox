@@ -3,7 +3,7 @@
 // Implemented: $ (get, put, subscribe, unsubscribe), control(target, 'REFRESH'), localStorage (getItem,
 // setItem, getObject, setObject), appConn and enabledZappId (BLE, see ble.ts), evalFile,
 // setTimeout/clearTimeout (plus setInterval/clearInterval, which apps use though the reference does not
-// list them), trace, systemEvent.
+// list them), trace, systemEvent, getStyle('css:<selector>', property) from the display's CSS rules.
 // Approximated: translate (returns its argument), formatValue with a format the app's spec does not know
 // (returns the value as text).
 // Recorded in app.ui (see ui.ts), with no other effect: setText, setStyle, navigate, next, previous,
@@ -48,6 +48,8 @@ export interface NativeHost {
   ui: UiState;
   /** A value as a format shows it; undefined if the format is not known. */
   format(value: JsValue, format: string): string | undefined;
+  /** A property's value in the display's CSS rules for a selector; undefined if they do not set it. */
+  cssValue(selector: string, property: string): string | undefined;
 }
 
 export interface NativeContext {
@@ -59,7 +61,7 @@ export interface NativeContext {
 }
 
 /** Native functions from the SuuntoPlus reference that are not simulated yet. */
-const STUBS = ['unload', 'playIndication', 'getStyle', 'gaugeControl'] as const;
+const STUBS = ['unload', 'playIndication', 'gaugeControl'] as const;
 
 export function describe(v: JsValue): string {
   if (v instanceof JsRef) return '[function]';
@@ -226,6 +228,20 @@ export function installNatives(ctx: NativeContext): void {
     log('ui', `setStyle(${[target, property, value, ...rest].map(describe).join(', ')})`);
     dropRefs([target, property, value, ...rest]);
     host.ui.setStyle(text(target), text(property), text(value));
+  });
+  // getStyle('css:.c-green', 'color'): the value in the CSS rules for that selector. An element's style
+  // (getStyle('#id', ...)) depends on its layout and is not simulated.
+  engine.defineFunction(g, 'getStyle', (...args) => {
+    dropRefs(args);
+    const [target, property] = args;
+    const call = `getStyle(${args.map(describe).join(', ')})`;
+    if (typeof target !== 'string' || !target.startsWith('css:')) {
+      log('unimplemented', call);
+      return undefined;
+    }
+    const value = host.cssValue(target.slice(4), text(property));
+    log('ui', `${call} = ${describe(value)}`);
+    return value;
   });
   for (const name of UI_COMMANDS) {
     engine.defineFunction(g, name, (target, ...rest) => {

@@ -42,6 +42,8 @@ app.dispose();
   with a limit, a unit and decimals or a duration pattern. No formats are included in this package. `unitSystem`
   (`metric` or `imperial`) picks the units and sets `/Settings/Unit/UnitsMode`. `Formatter` formats values with them
   directly.
+- `css` (option) are the display's CSS texts, in the order they apply, for `getStyle`. No CSS is included in this
+  package.
 - `breakdown(top?)` tells what the app holds now: bytes by kind, function bytes by source, the largest items.
   With `breakdown: true` every checkpoint has one. `gcAfterScripts: true` runs a full GC after every script.
 - `checkpoint(label)` and `memory()` give the figures the command prints. `app.log` has trace/systemEvent
@@ -71,8 +73,10 @@ are delivered and logged.
 Approximated: `translate` returns its text; `formatValue` with a format it does not know (no `formats`
 given, or one not in them) returns the plain value. Recorded in `app.ui` for a display:
 `setText`, `setStyle`, `navigate`, `next`, `previous`, `first`, `last`, `open`, `close`, `select`, and the canvas
-drawing calls. The other functions of the SuuntoPlus reference (`getStyle`, `playIndication`, ...) are stubs
-that log the call.
+drawing calls. `getStyle('css:<selector>', property)` returns the value in the `css` option's rules for that
+exact selector (`.c-green`), the later of two unless only the earlier is `!important`; `getStyle` on an element
+(`#id`) is a stub. The other functions of the SuuntoPlus reference (`playIndication`, ...) are stubs that log
+the call.
 
 ## Engine
 

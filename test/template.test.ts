@@ -151,6 +151,22 @@ describe('views', () => {
     app.dispose();
   });
 
+  it('getStyle reads CSS rules by selector; element styles are not simulated', async () => {
+    const xml =
+      "<uiView><onActivate>setText('#c', getStyle('css:.c-green', 'color'));" +
+      "setText('#none', String(getStyle('css:.nope', 'color')));" +
+      "setText('#el', String(getStyle('#el', 'WIDTH', true)))</onActivate></uiView>";
+    const app = await App.load(pkg([], 'return function(){}', {}, { 't.xml': xml }), {
+      css: ['.c-green {color:#1D5 !important;}', '.c-green {color:#0F5 !important;}'],
+    });
+    app.openView('t');
+    assert.equal(app.ui.texts.get('#c'), '#0F5');
+    assert.equal(app.ui.texts.get('#none'), 'undefined');
+    assert.equal(app.ui.texts.get('#el'), 'undefined');
+    assert.ok(app.log.some((e) => e.kind === 'unimplemented' && e.text === 'getStyle("#el", "WIDTH", true)'));
+    app.dispose();
+  });
+
   it('records canvas drawing with the drawing state, per build', async () => {
     const xml =
       "<uiView><onLoad>function draw(c){c.lineWidth=4;c.strokeStyle='#F00';c.beginPath();" +
