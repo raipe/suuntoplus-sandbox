@@ -31,7 +31,8 @@ on the watch, so the sandbox is built from what can be observed:
   the bottom of the graph and stop at a fixed maximum. For a value below a fixed minimum the watch draws a
   slanted line that changes angle over time, which looks like a firmware bug. `separate bars` are drawn, in
   the stroke colour, only when the graph has both a fill and a stroke colour (checked with fixed ranges
-  only); otherwise only the grid shows.
+  only); otherwise only the grid shows. A line's fill and its dots use the fill and stroke colours. Grid
+  lines are grey whatever the graph's `color`, which colours only the grid labels.
 - **Assumed for graphs**: the sample is taken at the end of the tick; graphs on uiViewSet pages that are not
   shown sample too; `REFRESH` does not change a subscribe graph. Y range: the suggested `min`/`max` give the
   range only when there are no samples; `slack` widens the ends that are not fixed by that fraction of the
