@@ -86,6 +86,15 @@ export {
   type WebBluetoothOptions,
 } from './runtime/ble-web.ts';
 export { runRealtime, systemClock, type Clock, type RealtimeOptions } from './runtime/realtime.ts';
+export {
+  GRAPH_WINDOW,
+  graphRange,
+  gridLabels,
+  type GraphData,
+  type GraphRange,
+  type GraphRangeOptions,
+  type GridLabel,
+} from './runtime/graph.ts';
 export { exerciseResources, normalizePath, Resources, type ResourceValue } from './runtime/resources.ts';
 export {
   arrowToFunction,
