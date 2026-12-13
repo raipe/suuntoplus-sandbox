@@ -25,13 +25,15 @@ on the watch, so the sandbox is built from what can be observed:
 - **Assumed for BLE**: a connect keeps searching until a device is found; two search parameters must both
   match; registrations and enabled notifications survive a reconnect; failed reconnect attempts are not shown
   to the app.
-- **Assumed for graphs**: a `subscribe` graph takes one sample per second, at the end of the tick, not on
-  every change of its input; graphs on uiViewSet pages that are not shown sample too; `REFRESH` does not
-  change a subscribe graph. Y range: `autoscale` follows the data (the suggested `min`/`max` only without
-  samples), `flexible` is the suggestion widened to the data, `fixed` is the suggestion; `slack` widens the
-  ends that are not fixed by that fraction of the range; data that does not reach a fixed end moves the other
-  end onto it. A grid label without a known value format has at
-  most three significant digits. None of this is verified on a watch.
+- **Graphs, checked on a watch**: a `subscribe` graph takes one sample per second, also while its input stays
+  the same; `autoscale` follows the data, not the suggested `min`/`max`; bars start from the bottom of the
+  graph.
+- **Assumed for graphs**: the sample is taken at the end of the tick; graphs on uiViewSet pages that are not
+  shown sample too; `REFRESH` does not change a subscribe graph. Y range: the suggested `min`/`max` give the
+  range only when there are no samples; `flexible` is the suggestion widened to the data, `fixed` is the
+  suggestion; `slack` widens the ends that are not fixed by that fraction of the range; data that does not
+  reach a fixed end moves the other end onto it. A grid label without a known value format has at most
+  three significant digits.
 
 Treat the figures as a close estimate for comparing versions of an app and finding what takes memory, and
 test on a watch before relying on an app.
