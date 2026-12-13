@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { App, formatTrace, parseTrace, RecordingPeripheral, SimulatedPeripheral } from '../src/index.ts';
+import { type App, formatTrace, parseTrace, RecordingPeripheral, SimulatedPeripheral } from '../src/index.ts';
 import { loadDeviceApp, SEARCH, SVC_TEXT } from './helpers.ts';
 
 async function recorded(): Promise<{ app: App; rec: RecordingPeripheral; at: (ms: number) => void }> {

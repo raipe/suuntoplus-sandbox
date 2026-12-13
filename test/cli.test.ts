@@ -40,12 +40,17 @@ describe('command line', () => {
   it('writes JSON to stdout', () => {
     const r = run(fixture('leaky'), '--ticks', '20', '--json', '-');
     assert.equal(r.status, 0, r.stderr);
-    const report = JSON.parse(r.stdout);
+    const report = JSON.parse(r.stdout) as {
+      manifest: { name: string };
+      outputs: { n: number };
+      result: { growthPerTick: number };
+      memory: { checkpoints: { label: string }[] };
+    };
     assert.equal(report.manifest.name, 'Leaky');
     assert.equal(report.outputs.n, 20);
     assert.ok(report.result.growthPerTick > 20);
     assert.deepEqual(
-      report.memory.checkpoints.map((c: { label: string }) => c.label),
+      report.memory.checkpoints.map((c) => c.label),
       ['compiled', 'loaded', 'onLoad', 'view', 'tick 1', 'tick 10', 'tick 20', 'end'],
     );
   });

@@ -105,7 +105,7 @@ export class UiState {
 
   setStyle(target: string, property: string, value: string): void {
     let props = this.styles.get(target);
-    if (!props) this.styles.set(target, (props = new Map()));
+    if (!props) this.styles.set(target, (props = new Map<string, string>()));
     props.set(property, value);
   }
 

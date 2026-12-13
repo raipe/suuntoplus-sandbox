@@ -156,7 +156,7 @@ for (const variant of ['lowmem', 'default'] as EngineVariant[]) {
 
       it('installs on any object', () => {
         const obj = engine.evaluate('globalThis.$ = {}; $', { asRef: true }) as JsRef;
-        engine.defineFunction(obj, 'get', (path) => `value of ${path}`);
+        engine.defineFunction(obj, 'get', (path) => `value of ${String(path)}`);
         assert.equal(engine.evaluate('$.get("/Dev/Time")'), 'value of /Dev/Time');
         obj.release();
       });

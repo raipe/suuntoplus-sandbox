@@ -117,11 +117,11 @@ export class Writer {
       for (const item of v) this.value(item, depth + 1);
       return;
     }
-    const proto = Object.getPrototypeOf(v);
+    const proto: unknown = Object.getPrototypeOf(v);
     if (proto !== Object.prototype && proto !== null) {
       throw new TypeError('only plain objects, arrays, Uint8Arrays and engine references can be passed to the engine');
     }
-    const entries = Object.entries(v as { [key: string]: JsValue });
+    const entries = Object.entries(v);
     this.u8(Tag.object);
     this.u32(entries.length);
     for (const [key, item] of entries) {

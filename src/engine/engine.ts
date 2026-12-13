@@ -186,7 +186,9 @@ export class Engine {
   static async create(options: EngineOptions = {}): Promise<Engine> {
     const variant = options.variant ?? 'lowmem';
     const url = new URL(`../../wasm/engine-${variant}.mjs`, import.meta.url);
-    const factory = (await import(url.href)).default as (moduleArg: object) => Promise<EngineModule>;
+    const { default: factory } = (await import(url.href)) as {
+      default: (moduleArg: object) => Promise<EngineModule>;
+    };
     const m = await factory({
       print: (s: string) => console.log(s),
       printErr: (s: string) => console.error(s),

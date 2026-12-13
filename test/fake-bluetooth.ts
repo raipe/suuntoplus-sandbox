@@ -52,7 +52,9 @@ class FakeGatt implements GattServerLike {
   }
   async connect(): Promise<GattServerLike> {
     this.connects++;
-    if (this.bt.holdConnect) await new Promise<void>((r) => (this.bt.release = r));
+    if (this.bt.holdConnect) await new Promise<void>((r) => {
+        this.bt.release = r;
+      });
     if (this.bt.connectFailures > 0) {
       this.bt.connectFailures--;
       throw new Error('connect failed');
@@ -113,7 +115,7 @@ export class FakeBluetooth implements BluetoothLike {
   holdConnect = false;
   release: () => void = () => {};
   /** requestDevice fails with this, every time. */
-  scanError: unknown = undefined;
+  scanError: Error | undefined = undefined;
   readonly services: Record<string, string[]>;
   constructor(services: Record<string, string[]>) {
     this.services = services;
@@ -121,10 +123,13 @@ export class FakeBluetooth implements BluetoothLike {
   }
   async requestDevice(o: { filters: BluetoothFilterLike[]; optionalServices: string[] }): Promise<BluetoothDeviceLike> {
     this.requests.push(o);
-    if (this.holdRequest) await new Promise<void>((r) => (this.release = r));
+    if (this.holdRequest) await new Promise<void>((r) => {
+        this.release = r;
+      });
     if (this.scanError) throw this.scanError;
     if (this.requestFailures > 0) {
       this.requestFailures--;
+      // eslint-disable-next-line @typescript-eslint/only-throw-error -- webbluetooth rejects with a string
       throw 'requestDevice error: no devices found';
     }
     return this.device;
@@ -146,5 +151,7 @@ export class FakeBluetooth implements BluetoothLike {
 
 /** Lets pending promises and immediates run. */
 export async function settle(): Promise<void> {
-  for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+  for (let i = 0; i < 20; i++) await new Promise((r) => {
+      setImmediate(r);
+    });
 }

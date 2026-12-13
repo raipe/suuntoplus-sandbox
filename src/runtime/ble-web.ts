@@ -171,7 +171,7 @@ export class WebBluetoothPeripheral implements Peripheral {
       });
   }
 
-  private async run(req: BleRequest): Promise<void> {
+  private async run(req: Exclude<BleRequest, { op: 'close' }>): Promise<void> {
     switch (req.op) {
       case 'connect':
         return this.connect(req.search);
@@ -320,7 +320,9 @@ export class WebBluetoothPeripheral implements Peripheral {
   }
 
   private wait(): Promise<void> {
-    return new Promise((resolve) => this.setTimer(resolve, this.retryMs));
+    return new Promise((resolve) => {
+      this.setTimer(resolve, this.retryMs);
+    });
   }
 
   private emit(charId: number, eventId: number, data?: number[]): void {

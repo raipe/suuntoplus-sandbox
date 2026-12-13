@@ -12,7 +12,7 @@
 // apps run and the report shows what they needed.
 // Removed: Date. Apps on the watch have none (typeof Date is "undefined" in a template script). Only the
 // global is deleted: the engine still holds the constructor and prototype, so they stay in the baseline.
-import { Engine, JsRef, type JsValue } from '../engine/engine.ts';
+import { type Engine, JsRef, type JsValue } from '../engine/engine.ts';
 import type { AppStorage } from './storage.ts';
 import type { Ble } from './ble.ts';
 import { UI_COMMANDS, type UiState } from './ui.ts';
@@ -55,7 +55,7 @@ export interface NativeContext {
   storage: AppStorage;
   files: Map<string, Uint8Array>;
   host: NativeHost;
-  log(kind: LogKind, text: string): void;
+  log: (kind: LogKind, text: string) => void;
 }
 
 /** Native functions from the SuuntoPlus reference that are not simulated yet. */
