@@ -32,12 +32,16 @@ on the watch, so the sandbox is built from what can be observed:
   slanted line that changes angle over time, which looks like a firmware bug. `separate bars` are drawn, in
   the stroke colour, only when the graph has both a fill and a stroke colour (checked with fixed ranges
   only); otherwise only the grid shows. A line's fill and its dots use the fill and stroke colours. Grid
-  lines are grey whatever the graph's `color`, which colours only the grid labels.
+  lines are grey whatever the graph's `color`, which colours only the grid labels. Ends that are not fixed
+  are rounded outward to whole numbers (data from 0.01 to 0.02 gets the range 0 to 1), and grid labels in
+  the `auto` format have three decimals. A small `slack` (0.1) changes nothing; a larger one (0.3, 1) moves
+  the outer grid lines' labels inward while the line keeps its scale, so the line crosses them. The sandbox
+  ignores `slack`.
 - **Assumed for graphs**: the sample is taken at the end of the tick; graphs on uiViewSet pages that are not
   shown sample too; `REFRESH` does not change a subscribe graph. Y range: the suggested `min`/`max` give the
-  range only when there are no samples; `slack` widens the ends that are not fixed by that fraction of the
-  range; data that does not reach a fixed end moves the other end onto it. A grid label without a known
-  value format has at most three significant digits.
+  range only when there are no samples; `flexible` ends are rounded like `autoscale` ones; data that does
+  not reach a fixed end moves the other end onto it. A grid label without a known value format has at most
+  three significant digits.
 
 Treat the figures as a close estimate for comparing versions of an app and finding what takes memory, and
 test on a watch before relying on an app.

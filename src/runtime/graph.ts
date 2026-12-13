@@ -1,7 +1,7 @@
 // Graph elements: the Y range a graph shows and the labels of its grid lines.
 //
-// Where the reference leaves the behaviour open (how the scale strategies and slack combine), these
-// rules are the sandbox's reading of it; see docs/accuracy.md.
+// Where the reference leaves the behaviour open (how the scale strategies combine), these rules are the
+// sandbox's reading of it; see docs/accuracy.md.
 import type { Formatter } from './format.ts';
 
 /** Samples a full window of a subscribe graph holds. */
@@ -20,8 +20,6 @@ export interface GraphRangeOptions {
   /** autoscale, flexible or fixed; anything else is autoscale. */
   minType: string;
   maxType: string;
-  /** Margin, as a fraction of the range, added to each end that is not fixed. */
-  slack: number;
 }
 
 export interface GridLabel {
@@ -40,7 +38,7 @@ export interface GraphData {
   samples: (number | null)[];
   /** Samples a full window holds. */
   window: number;
-  /** The Y range the graph shows, after scaling and slack; absent when there is nothing to scale. */
+  /** The Y range the graph shows; absent when there is nothing to scale. */
   range?: GraphRange;
   /** Top to bottom: none for grid "none", the middle for "center line", max/middle/min for "three lines". */
   gridLabels: GridLabel[];
@@ -57,10 +55,10 @@ export interface GraphData {
 /**
  * The Y range for the samples. Each end: autoscale follows the data (the suggestion only when there are
  * no samples); flexible is the suggestion, moved out to include the data; fixed is the suggestion. An
- * end without a suggestion is autoscale. Ends that are not fixed then widen by slack times the range.
- * An end beyond a fixed end (data that does not reach a fixed minimum) is moved onto it. A range of zero
- * height is widened by 10% of its value (1 at zero) each way, or twice that on the side that is not fixed
- * when only one is. Undefined when there are no samples and no suggestions.
+ * end without a suggestion is autoscale. Ends that are not fixed are then rounded outward to whole
+ * numbers. An end beyond a fixed end (data that does not reach a fixed minimum) is moved onto it. A range
+ * of zero height is widened by 10% of its value (1 at zero) each way, or twice that on the side that is
+ * not fixed when only one is. Undefined when there are no samples and no suggestions.
  */
 export function graphRange(samples: readonly (number | null)[], o: GraphRangeOptions): GraphRange | undefined {
   const data = samples.filter((s): s is number => s !== null);
@@ -76,11 +74,8 @@ export function graphRange(samples: readonly (number | null)[], o: GraphRangeOpt
   const bottom = end(o.minType, o.min, lo, Math.min);
   const top = end(o.maxType, o.max, hi, Math.max);
   if (bottom.value === undefined || top.value === undefined) return undefined;
-  let min = bottom.value;
-  let max = top.value;
-  const margin = o.slack * (max - min);
-  if (!bottom.fixed) min -= margin;
-  if (!top.fixed) max += margin;
+  let min = bottom.fixed ? bottom.value : Math.floor(bottom.value);
+  let max = top.fixed ? top.value : Math.ceil(top.value);
   if (min > max) {
     if (bottom.fixed) max = min;
     else min = max;
@@ -123,8 +118,9 @@ export function unsupportedGraphInput(input: string | undefined): string | undef
 
 /**
  * The labels of the grid lines, top to bottom: none for "none" (or no range), the middle for
- * "center line", max, middle and min for "three lines". The text is the value in `valueFormat` when the
- * formatter formats it, otherwise the number with at most three significant digits.
+ * "center line", max, middle and min for "three lines". The text is the value with three decimals for
+ * `valueFormat` "auto", in `valueFormat` when the formatter formats it, otherwise the number with at most
+ * three significant digits.
  */
 export function gridLabels(
   range: GraphRange | undefined,
@@ -136,6 +132,7 @@ export function gridLabels(
   const mid = (range.min + range.max) / 2;
   const values = grid === 'three lines' ? [range.max, mid, range.min] : grid === 'center line' ? [mid] : [];
   return values.map((value) => {
+    if (valueFormat === 'auto') return { value, text: value.toFixed(3) };
     const formatted = valueFormat ? formatter.format(value, valueFormat) : undefined;
     return formatted ? { value, ...formatted } : { value, text: String(Number(value.toPrecision(3))) };
   });

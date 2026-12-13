@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import { App, Formatter, graphRange, gridLabels, type FormatSpec, type GraphRangeOptions } from '../src/index.ts';
 import { pkg } from './helpers.ts';
 
-const auto: GraphRangeOptions = { minType: 'autoscale', maxType: 'autoscale', slack: 0 };
+const auto: GraphRangeOptions = { minType: 'autoscale', maxType: 'autoscale' };
 const metric = new Formatter(undefined, 'metric');
 
 function assertRange(actual: { min: number; max: number } | undefined, min: number, max: number) {
@@ -23,27 +23,33 @@ describe('graph range', () => {
   });
 
   it('flexible widens the suggestion to the data', () => {
-    const o = { min: -1, max: 1, minType: 'flexible', maxType: 'flexible', slack: 0 };
+    const o = { min: -1, max: 1, minType: 'flexible', maxType: 'flexible' };
     assert.deepEqual(graphRange([-2, 0.5], o), { min: -2, max: 1 });
   });
 
-  it('fixed keeps the suggestion, without slack', () => {
-    const o = { min: -1, max: 1, minType: 'fixed', maxType: 'fixed', slack: 0.5 };
-    assert.deepEqual(graphRange([-5, 5], o), { min: -1, max: 1 });
+  it('fixed keeps the suggestion', () => {
+    const o = { min: -0.5, max: 1.5, minType: 'fixed', maxType: 'fixed' };
+    assert.deepEqual(graphRange([-5, 5], o), { min: -0.5, max: 1.5 });
   });
 
   it('fixed without a suggestion is autoscale', () => {
-    assert.deepEqual(graphRange([2, 4], { minType: 'fixed', maxType: 'fixed', slack: 0 }), { min: 2, max: 4 });
+    assert.deepEqual(graphRange([2, 4], { minType: 'fixed', maxType: 'fixed' }), { min: 2, max: 4 });
   });
 
-  it('slack widens the ends that are not fixed', () => {
-    const o = { min: 0, minType: 'fixed', maxType: 'autoscale', slack: 0.1 };
-    assertRange(graphRange([0, 10], o), 0, 11);
+  it('rounds the ends that are not fixed outward to whole numbers', () => {
+    assert.deepEqual(graphRange([0.6, 9.4], auto), { min: 0, max: 10 });
+    assert.deepEqual(graphRange([0.01, 0.02], auto), { min: 0, max: 1 });
+    assert.deepEqual(graphRange([-0.99, 0.997], auto), { min: -1, max: 1 });
+    assert.deepEqual(graphRange([], { ...auto, min: 0.5, max: 2.5 }), { min: 0, max: 3 });
+    assert.deepEqual(graphRange([0.3, 1234.5], { min: 0.5, minType: 'fixed', maxType: 'autoscale' }), {
+      min: 0.5,
+      max: 1235,
+    });
   });
 
   it('keeps a fixed end that the data does not reach, with the other end beyond it', () => {
-    assertRange(graphRange([80, 85], { min: 100, minType: 'fixed', maxType: 'autoscale', slack: 0 }), 100, 120);
-    assertRange(graphRange([80, 85], { max: 50, minType: 'autoscale', maxType: 'fixed', slack: 0 }), 40, 50);
+    assertRange(graphRange([80, 85], { min: 100, minType: 'fixed', maxType: 'autoscale' }), 100, 120);
+    assertRange(graphRange([80, 85], { max: 50, minType: 'autoscale', maxType: 'fixed' }), 40, 50);
   });
 
   it('widens a range of equal samples', () => {
@@ -61,6 +67,11 @@ describe('graph grid labels', () => {
     assert.deepEqual(gridLabels({ min: 0, max: 2 }, 'none', metric), []);
     assert.deepEqual(gridLabels(undefined, 'three lines', metric), []);
     assert.equal(gridLabels({ min: 0, max: 0.123456 }, 'center line', metric)[0]!.text, '0.0617');
+  });
+
+  it('labels with the auto format have three decimals', () => {
+    const labels = gridLabels({ min: 0, max: 1235 }, 'three lines', metric, 'auto');
+    assert.deepEqual(labels.map((l) => l.text), ['1235.000', '617.500', '0.000']);
   });
 
   it('formats labels in the unit system, from the input unit', () => {
