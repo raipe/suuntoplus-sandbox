@@ -26,14 +26,14 @@ on the watch, so the sandbox is built from what can be observed:
   match; registrations and enabled notifications survive a reconnect; failed reconnect attempts are not shown
   to the app.
 - **Graphs, checked on a watch**: a `subscribe` graph takes one sample per second, also while its input stays
-  the same; `autoscale` follows the data, not the suggested `min`/`max`; bars start from the bottom of the
-  graph.
+  the same; `autoscale` follows the data, not the suggested `min`/`max`; `flexible` is the suggestion
+  widened to the data; `fixed` is the suggestion, and a line leaves out values beyond it; bars start from
+  the bottom of the graph.
 - **Assumed for graphs**: the sample is taken at the end of the tick; graphs on uiViewSet pages that are not
   shown sample too; `REFRESH` does not change a subscribe graph. Y range: the suggested `min`/`max` give the
-  range only when there are no samples; `flexible` is the suggestion widened to the data, `fixed` is the
-  suggestion; `slack` widens the ends that are not fixed by that fraction of the range; data that does not
-  reach a fixed end moves the other end onto it. A grid label without a known value format has at most
-  three significant digits.
+  range only when there are no samples; `slack` widens the ends that are not fixed by that fraction of the
+  range; data that does not reach a fixed end moves the other end onto it. A grid label without a known
+  value format has at most three significant digits.
 
 Treat the figures as a close estimate for comparing versions of an app and finding what takes memory, and
 test on a watch before relying on an app.
