@@ -17,9 +17,11 @@ export function exerciseResources(): Record<string, ResourceValue> {
     '/Activity/Move/-1/HeartRate/Current': (ms: number) => Math.round(135 + 10 * Math.sin(ms / 30000)) / 60,
     '/Activity/Current/Speed': 3.2,
     '/Settings/Activity/Current/ActivityID': 3, // running
-    '/Activity/Current/Altitude': 120,
+    '/Activity/Current/Altitude': 20,
     '/Activity/Move/-1/Distance/Current': (ms: number) => Math.round(3.2 * (ms / 1000)),
     '/Activity/Move/-1/Duration/Current': (ms: number) => Math.floor(ms / 1000),
+    // Suunto HQ, Vantaa
+    '/Fusion/Location/GeoCoordinates': { latitude: 602721132, longitude: 249728867, altitude: 20 },
   };
 }
 
