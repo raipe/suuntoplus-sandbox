@@ -11,6 +11,18 @@ export function normalizePath(path: string): string {
   return p.startsWith('/') ? p : '/' + p;
 }
 
+/** Plausible values for common resources: a steady run with a gently varying heart rate. A new object on every call. */
+export function exerciseResources(): Record<string, ResourceValue> {
+  return {
+    '/Activity/Move/-1/HeartRate/Current': (ms: number) => Math.round(135 + 10 * Math.sin(ms / 30000)) / 60,
+    '/Activity/Current/Speed': 3.2,
+    '/Settings/Activity/Current/ActivityID': 3, // running
+    '/Activity/Current/Altitude': 120,
+    '/Activity/Move/-1/Distance/Current': (ms: number) => Math.round(3.2 * (ms / 1000)),
+    '/Activity/Move/-1/Duration/Current': (ms: number) => Math.floor(ms / 1000),
+  };
+}
+
 export class Resources {
   private readonly values = new Map<string, ResourceValue>();
   private readonly onChange: (path: string) => void;

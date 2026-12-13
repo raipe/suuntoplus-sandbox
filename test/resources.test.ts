@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { App, normalizePath, type AppOptions, type CallbackName, type Manifest } from '../src/index.ts';
+import {
+  App,
+  exerciseResources,
+  normalizePath,
+  type AppOptions,
+  type CallbackName,
+  type Manifest,
+} from '../src/index.ts';
 import { pkg, traces } from './helpers.ts';
 
 const load = (callbacks: CallbackName[], body: string, manifest: Partial<Manifest> = {}, options: AppOptions = {}) =>
@@ -10,6 +17,16 @@ describe('resources', () => {
   it('normalizes paths', () => {
     assert.equal(normalizePath('Zapp/{zapp_index}/Output/x'), '/Zapp/0/Output/x');
     assert.equal(normalizePath('/Dev/Time'), '/Dev/Time');
+  });
+
+  it('exercise resources: a steady run, by the simulated time', async () => {
+    const app = await load([], '', {}, { resources: exerciseResources() });
+    assert.equal(app.resources.get('/Activity/Current/Speed', 0), 3.2);
+    assert.equal(app.resources.get('/Activity/Move/-1/HeartRate/Current', 0), 135 / 60);
+    assert.equal(app.resources.get('/Activity/Move/-1/Duration/Current', 10_500), 10);
+    assert.equal(app.resources.get('/Activity/Move/-1/Distance/Current', 10_000), 32);
+    assert.notEqual(exerciseResources(), exerciseResources());
+    app.dispose();
   });
 
   it('feeds manifest inputs from resources, updating them as values change', async () => {

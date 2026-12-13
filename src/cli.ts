@@ -11,6 +11,7 @@ import type { Peripheral } from './runtime/ble.ts';
 import { formatTrace, parseTrace, RecordingPeripheral, ReplayPeripheral } from './runtime/ble-trace.ts';
 import { findUuidCandidates, serviceUuid, WebBluetoothPeripheral } from './runtime/ble-web.ts';
 import { ANY_DEVICE, loadNodeBluetooth } from './node-bluetooth.ts';
+import { exerciseResources } from './runtime/resources.ts';
 
 const USAGE = `Usage: suuntoplus-sandbox <package> [options]
 
@@ -24,6 +25,8 @@ Options:
   --memory-limit <bytes> fail allocations above this many app bytes (exit code 1 if any fail)
   --input <name=value>   input value (JSON, or else a string); repeatable
   --resource <path=value> resource value, e.g. /Activity/Current/Speed=3.2 (JSON, or else a string); repeatable
+  --exercise-resources   values for common resources (a steady run: heart rate, speed, distance...);
+                         --resource values replace them
   --storage <key=value>  localStorage value over data.jsn (JSON, or else a string); repeatable
   --breakdown            show what the memory consists of (by kind, by source, largest items)
   --gc-after-callbacks   run a full GC after every callback, as the watch might (lower peaks)
@@ -108,6 +111,7 @@ async function main(): Promise<number> {
         'memory-limit': { type: 'string' },
         input: { type: 'string', multiple: true },
         resource: { type: 'string', multiple: true },
+        'exercise-resources': { type: 'boolean' },
         storage: { type: 'string', multiple: true },
         json: { type: 'string' },
         breakdown: { type: 'boolean' },
@@ -203,7 +207,7 @@ async function main(): Promise<number> {
       variant,
       memoryLimit,
       inputs: pairs(o.input, 'input'),
-      resources: pairs(o.resource, 'resource'),
+      resources: { ...(o['exercise-resources'] ? exerciseResources() : {}), ...pairs(o.resource, 'resource') },
       storage: pairs(o.storage, 'storage'),
       breakdown: o.breakdown ?? false,
       gcAfterScripts: o['gc-after-callbacks'] ?? false,

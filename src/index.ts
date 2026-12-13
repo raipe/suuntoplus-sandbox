@@ -86,7 +86,7 @@ export {
   type WebBluetoothOptions,
 } from './runtime/ble-web.ts';
 export { runRealtime, systemClock, type Clock, type RealtimeOptions } from './runtime/realtime.ts';
-export { normalizePath, Resources, type ResourceValue } from './runtime/resources.ts';
+export { exerciseResources, normalizePath, Resources, type ResourceValue } from './runtime/resources.ts';
 export {
   arrowToFunction,
   parseXml,

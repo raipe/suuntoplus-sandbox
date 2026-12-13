@@ -37,6 +37,15 @@ describe('command line', () => {
     assert.doesNotMatch(r.stdout, /Resources without a value/);
   });
 
+  it('takes exercise resource values, replaced by --resource', () => {
+    const r = run(fixture('counter'), '--ticks', '2', '--exercise-resources');
+    assert.equal(r.status, 0, r.stderr);
+    assert.doesNotMatch(r.stdout, /Resources without a value/);
+    const replaced = run(fixture('counter'), '--ticks', '2', '--exercise-resources',
+      '--resource', '/Activity/Move/-1/HeartRate/Current=142');
+    assert.match(replaced.stdout, /maxHr=142/);
+  });
+
   it('writes JSON to stdout', () => {
     const r = run(fixture('leaky'), '--ticks', '20', '--json', '-');
     assert.equal(r.status, 0, r.stderr);

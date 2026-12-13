@@ -20,6 +20,10 @@ evaluate, timers and subscriptions, onExerciseEnd and getSummaryOutputs, and pri
 All figures are above the baseline (the engine and the watch's native functions). `--memory-limit <bytes>` runs
 with a heap budget; `--json <file>` writes everything as JSON. `--help` lists all options.
 
+Resources have no value unless given. `--resource <path=value>` sets one; `--exercise-resources` sets common
+ones to a steady run (heart rate, speed, distance, duration, altitude, activity), and `--resource` values
+replace those.
+
 ## BLE devices
 
 Device apps talk to a simulated peripheral by default. To use a real one, install the optional

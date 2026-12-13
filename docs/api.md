@@ -29,7 +29,8 @@ app.dispose();
   that are due, evaluate, timers that are due. `advance(ms)` moves it within a second (timers and BLE only);
   `nextTimerDue()` says when the next timer fires.
 - `resources` feeds manifest inputs, `$.get` and `$.subscribe`; `missingResources()` lists paths read without a
-  value. `setInput`/`getInput`/`getOutput`/`outputs()` use manifest names. `app.storage` is the localStorage.
+  value. `exerciseResources()` gives values for common resources: a steady run.
+  `setInput`/`getInput`/`getOutput`/`outputs()` use manifest names. `app.storage` is the localStorage.
 - `openView(template)`, `pressButton(name, event?)`, `closeView()` run template scripts without rendering.
   `app.ui` records what the view asks its display to show, without drawing it: `formats` (what each eval
   shows, in document order: an `outputFormat` script's result, or the input's value and its formatted
