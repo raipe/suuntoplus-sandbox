@@ -114,6 +114,73 @@ export function templateEvals(xml: string): TemplateEval[] {
   return out;
 }
 
+export interface TemplateGraph {
+  type?: string;
+  input?: string;
+  inputType: string;
+  iterate?: string;
+  grid: string;
+  labels?: string;
+  valueFormat?: string;
+  /** Suggested Y minimum: min, otherwise minMetric. */
+  min?: number;
+  /** Suggested Y maximum: max, otherwise maxMetric. */
+  max?: number;
+  minType: string;
+  maxType: string;
+  slack: number;
+  fillReference?: number;
+  id?: string;
+  /** Number attributes that were present but not numbers, by name. */
+  invalid: string[];
+}
+
+/** Every graph element of a template, in document order, with the defaults of absent attributes. */
+export function templateGraphs(xml: string): TemplateGraph[] {
+  const out: TemplateGraph[] = [];
+  const walk = (el: XmlElement) => {
+    for (const c of el.children) {
+      if (c.name === 'graph') out.push(graphOf(c));
+      walk(c);
+    }
+  };
+  walk(parseXml(xml));
+  return out;
+}
+
+function graphOf(el: XmlElement): TemplateGraph {
+  const invalid: string[] = [];
+  const number = (name: string): number | undefined => {
+    const text = childText(el, name);
+    if (text === undefined) return undefined;
+    const n = Number(text);
+    if (text === '' || !Number.isFinite(n)) {
+      invalid.push(name);
+      return undefined;
+    }
+    return n;
+  };
+  const graph: TemplateGraph = {
+    inputType: childText(el, 'inputType') ?? 'subscribe',
+    grid: childText(el, 'grid') ?? 'none',
+    minType: childText(el, 'minType') ?? 'autoscale',
+    maxType: childText(el, 'maxType') ?? 'autoscale',
+    slack: number('slack') ?? 0,
+    invalid,
+  };
+  for (const name of ['type', 'input', 'iterate', 'labels', 'valueFormat', 'id'] as const) {
+    const text = childText(el, name);
+    if (text !== undefined) graph[name] = text;
+  }
+  const min = number('min') ?? number('minMetric');
+  const max = number('max') ?? number('maxMetric');
+  const fillReference = number('fillReference');
+  if (min !== undefined) graph.min = min;
+  if (max !== undefined) graph.max = max;
+  if (fillReference !== undefined) graph.fillReference = fillReference;
+  return graph;
+}
+
 /**
  * Turns a build or outputFormat script, `name => expression`, into an ES5 function expression.
  *

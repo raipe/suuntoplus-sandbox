@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { App, arrowToFunction, parseXml, templateScripts } from '../src/index.ts';
+import { App, arrowToFunction, parseXml, templateGraphs, templateScripts } from '../src/index.ts';
 import { pkg } from './helpers.ts';
 
 const traces = (app: App) => app.log.filter((e) => e.kind === 'trace').map((e) => `${e.callback}: ${e.text}`);
@@ -39,6 +39,40 @@ describe('templates', () => {
         ['button', 'up onClick', ''],
       ],
     );
+  });
+
+  it('finds graphs with defaults, metric fallbacks and invalid numbers', () => {
+    const xml =
+      '<uiView><graph><type>line</type><input>Zapp/{zapp_index}/Output/sin</input><min>-1</min><max>1</max>' +
+      '<slack>0.1</slack><id>g</id></graph>' +
+      '<div><graph><type>bar</type><inputType>get value</inputType><input>/X/%d</input><minMetric>2</minMetric>' +
+      '<max>abc</max><grid>three lines</grid></graph></div></uiView>';
+    assert.deepEqual(templateGraphs(xml), [
+      {
+        type: 'line',
+        input: 'Zapp/{zapp_index}/Output/sin',
+        inputType: 'subscribe',
+        grid: 'none',
+        minType: 'autoscale',
+        maxType: 'autoscale',
+        min: -1,
+        max: 1,
+        slack: 0.1,
+        id: 'g',
+        invalid: [],
+      },
+      {
+        type: 'bar',
+        input: '/X/%d',
+        inputType: 'get value',
+        grid: 'three lines',
+        minType: 'autoscale',
+        maxType: 'autoscale',
+        min: 2,
+        slack: 0,
+        invalid: ['max'],
+      },
+    ]);
   });
 
   it('converts the documented "name => expression" form to ES5, and nothing else', () => {

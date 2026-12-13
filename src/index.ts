@@ -91,9 +91,11 @@ export {
   arrowToFunction,
   parseXml,
   templateEvals,
+  templateGraphs,
   templateScripts,
   type ScriptKind,
   type TemplateEval,
+  type TemplateGraph,
   type TemplateScript,
   type XmlElement,
 } from './runtime/template.ts';
