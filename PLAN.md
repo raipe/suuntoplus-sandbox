@@ -119,13 +119,14 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
      `Duktape` has only `env` and `version` (no `info`, `fin`, `gc`), so built-ins are probably in ROM and
      not in the heap. The request sizes above match 2.7.0's anyway.
    - **main.js and template scripts are strict code**: `this` in a plain call is `undefined`, assigning an
-     undeclared variable throws a ReferenceError, `arguments.callee` throws a TypeError. The sandbox runs
-     them sloppy.
+     undeclared variable throws a ReferenceError, `arguments.callee` throws a TypeError. The sandbox now
+     compiles main.js as strict code; template scripts still run as sloppy global code (see below).
    - **No `JSON`, `RegExp` or `Date`**, in main.js and in templates (`Date` checked in templates only;
      the build tool rejects it in main.js). Present: Math, Function, eval, TextEncoder, TextDecoder,
      ArrayBuffer, DataView, Float64Array, Uint8ClampedArray. Missing: Proxy, Reflect, Symbol, Promise, Map,
      CBOR, print, require. Errors carry a number as their message (`TypeError: 6`), `stack` is a string,
-     `lineNumber` is missing.
+     `lineNumber` is missing. The sandbox now deletes the `JSON` and `RegExp` globals too; whether a regular
+     expression literal works on the watch is not known (it does in the sandbox).
    - **The global object is the firmware's.** `new Function('return this;')()` (sloppy code) reaches it in
      both contexts, and its own properties are the same list there: the firmware UI's globals (`gc bFun
      setVis nvi osp nsto ... inExercise ... sfHr ... buildSummaryZoneGraph`, ~150 names), none of the

@@ -176,11 +176,29 @@ describe('App', () => {
     app.dispose();
   });
 
-  it('has no Date, as on the watch', async () => {
+  it('has no Date, JSON or RegExp, as on the watch', async () => {
     const app = await App.load(
-      pkg(['onLoad'], 'return function(){var err;try{Date.now()}catch(e){err=e.name}return [typeof Date,err]}'),
+      pkg(
+        ['onLoad'],
+        'return function(){var err;try{Date.now()}catch(e){err=e.name}' +
+          'return [typeof Date,err,typeof JSON,typeof RegExp]}',
+      ),
     );
-    assert.deepEqual(app.call('onLoad'), ['undefined', 'ReferenceError']);
+    assert.deepEqual(app.call('onLoad'), ['undefined', 'ReferenceError', 'undefined', 'undefined']);
+    app.dispose();
+  });
+
+  // Checked on a watch with calibration/engine-probe (2026-12-14).
+  it('runs main.js as strict code, as the watch does', async () => {
+    const app = await App.load(
+      pkg(
+        ['onLoad'],
+        'return function(){var r=[typeof function(){return this}()];' +
+          'try{undeclared=1;r.push("assigned")}catch(e){r.push(e.name)}' +
+          'r.push(typeof new Function("return this")());return r}',
+      ),
+    );
+    assert.deepEqual(app.call('onLoad'), ['undefined', 'ReferenceError', 'object']);
     app.dispose();
   });
 

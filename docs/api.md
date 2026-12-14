@@ -95,7 +95,8 @@ console.log(engine.stats().live - before); // bytes the script keeps alive
 engine.dispose();
 ```
 
-- `evaluate(source, { kind })` compiles a `program`, a `functionBody` (returns the function) or an `expression`.
+- `evaluate(source, { kind, strict })` compiles a `program`, a `functionBody` (returns the function) or an
+  `expression`, as strict code if `strict` is true.
 - Values cross the boundary as copies: primitives, arrays, plain objects, `Uint8Array`. Functions, and anything
   requested with `asRef: true`, come back as a `JsRef`; release it when done, it keeps the value alive.
 - `call`, `get`, `set` work on references. `engine.global` is the global object.

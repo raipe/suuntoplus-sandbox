@@ -587,6 +587,7 @@ static uint8_t *error_result(duk_context *c) {
  * --------------------------------------------------------------------------------------------- */
 
 #define F_AS_REF 1 /* return the result as a reference instead of by value */
+#define F_STRICT 2 /* compile as strict code */
 
 enum { K_PROGRAM, K_FUNCTION_BODY, K_EXPRESSION };
 
@@ -723,6 +724,7 @@ static duk_ret_t op_eval(duk_context *c, void *udata) {
   duk_uint_t flags = 0;
   if (o->kind == K_FUNCTION_BODY) { pre = "function(){"; post = "\n}"; flags = DUK_COMPILE_FUNCTION; }
   else if (o->kind == K_EXPRESSION) { pre = "("; post = "\n)"; flags = DUK_COMPILE_EVAL; }
+  if (o->flags & F_STRICT) flags |= DUK_COMPILE_STRICT;
   size_t pl = strlen(pre), sl = strlen(post);
   char *buf = (char *) malloc(pl + o->len + sl);
   if (!buf) duk_error(c, DUK_ERR_RANGE_ERROR, "out of memory");

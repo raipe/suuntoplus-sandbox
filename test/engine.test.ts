@@ -84,6 +84,16 @@ for (const variant of ['lowmem', 'default'] as EngineVariant[]) {
         assert.deepEqual(engine.evaluate('[1, 2].concat([3])', { kind: 'expression' }), [1, 2, 3]);
       });
 
+      it('compiles strict code on request, of every kind', () => {
+        const thisType = 'typeof function () { return this; }()';
+        assert.equal(engine.evaluate(thisType, { kind: 'expression' }), 'object');
+        assert.equal(engine.evaluate(thisType, { kind: 'expression', strict: true }), 'undefined');
+        assert.equal(engine.evaluate(thisType + ';', { strict: true }), 'undefined');
+        const body = engine.evaluate(`return ${thisType};`, { kind: 'functionBody', strict: true, asRef: true });
+        assert.equal(engine.call(body as JsRef), 'undefined');
+        (body as JsRef).release();
+      });
+
       it('throws syntax errors as JsError', () => {
         assert.throws(
           () => engine.evaluate('var = ;'),

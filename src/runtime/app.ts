@@ -3,8 +3,9 @@
 // Loading, as far as it is known how the firmware does it:
 // 1. A heap with the watch's native functions and the `_` array (manifest inputs, then outputs).
 //    Memory up to here is the baseline; app figures are measured above it.
-// 2. main.js (minified) is compiled as a function body and called once. Its top-level `var`s run and
-//    it returns the dispatcher `function(_e, _, _d)`, which is kept; the outer function is dropped.
+// 2. main.js (minified) is compiled as a function body, as strict code, and called once. Its top-level
+//    `var`s run and it returns the dispatcher `function(_e, _, _d)`, which is kept; the outer function is
+//    dropped.
 // 3. Each callback is one dispatcher call: _e = event code, _ = the array, _d = the onEvent id.
 //
 // Events: script work that the watch does asynchronously (subscription notifications, $.get/$.put
@@ -354,7 +355,12 @@ export class App {
       app.startWindow(s);
       if (options.memoryLimit !== undefined) engine.setHeapLimit(app.baseline + options.memoryLimit);
 
-      const main = engine.evaluate(pkg.mainJs, { kind: 'functionBody', name: 'main.js', asRef: true }) as JsRef;
+      const main = engine.evaluate(pkg.mainJs, {
+        kind: 'functionBody',
+        name: 'main.js',
+        asRef: true,
+        strict: true,
+      }) as JsRef;
       app.checkpoint('compiled');
       app.running = 'main.js';
       app.dispatcher = engine.call(main, [], { asRef: true }) as JsRef;

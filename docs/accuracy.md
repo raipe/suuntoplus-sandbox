@@ -13,6 +13,10 @@ on the watch, so the sandbox is built from what can be observed:
   characters, an object with more than 309 properties, or a function of more than about 250 short statements
   fails, and so does a value stack that grows past it (deep recursion, `Array.prototype.join` of a long
   array). How deep recursion goes on the watch is not measured: 2.1.1 keeps its calls differently.
+- **Language, checked on a watch**: main.js and template scripts are strict code, and there is no `Date`,
+  `JSON` or `RegExp`. The sandbox runs main.js as strict code and has none of the three. Template scripts
+  still run as sloppy global code: on the watch their `var`s are not globals, but where they live is not
+  known.
 - **Measured here, not on the watch**: bytes the app holds, peaks, the largest block. These are Duktape's
   requested sizes; the watch's allocator adds its own overhead per block, which is not known.
 - **Not known**: how much heap an app gets (the watch shares it with the firmware's own scripts and other

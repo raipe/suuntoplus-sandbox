@@ -32,6 +32,8 @@ export interface EvaluateOptions {
   kind?: SourceKind;
   /** Return objects and functions as references instead of copies. */
   asRef?: boolean;
+  /** Compile as strict code, as if it began with 'use strict'. */
+  strict?: boolean;
 }
 
 export interface CallOptions {
@@ -171,6 +173,7 @@ interface EngineModule {
 }
 
 const AS_REF = 1;
+const STRICT = 2;
 const KIND: Record<SourceKind, number> = { program: 0, functionBody: 1, expression: 2 };
 /** Number of doubles engine_stats writes. */
 const STATS_SLOTS = 10;
@@ -224,7 +227,7 @@ export class Engine {
     const srcPtr = this.copyIn(src);
     const namePtr = this.cString(options.name ?? 'input');
     try {
-      const flags = options.asRef ? AS_REF : 0;
+      const flags = (options.asRef ? AS_REF : 0) | (options.strict ? STRICT : 0);
       return this.result(this.m._engine_eval(srcPtr, src.length, namePtr, KIND[options.kind ?? 'program'], flags));
     } finally {
       this.m._free(srcPtr);

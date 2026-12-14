@@ -10,8 +10,9 @@
 // first, last, open, close, select.
 // Everything else in the SuuntoPlus reference is a stub that records the call and returns undefined, so
 // apps run and the report shows what they needed.
-// Removed: Date. Apps on the watch have none (typeof Date is "undefined" in a template script). Only the
-// global is deleted: the engine still holds the constructor and prototype, so they stay in the baseline.
+// Removed: Date, JSON, RegExp. Apps on the watch have none (typeof is "undefined" in main.js and in template
+// scripts). Only the globals are deleted: the engine still holds the built-ins, so they stay in the
+// baseline, and regular expression literals still work.
 import { type Engine, JsRef, type JsValue } from '../engine/engine.ts';
 import type { AppStorage } from './storage.ts';
 import type { Ble } from './ble.ts';
@@ -258,5 +259,5 @@ export function installNatives(ctx: NativeContext): void {
     });
   }
 
-  engine.evaluate('delete this.Date;', { name: 'natives' });
+  engine.evaluate('delete this.Date; delete this.JSON; delete this.RegExp;', { name: 'natives' });
 }
