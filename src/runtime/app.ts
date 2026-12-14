@@ -52,6 +52,8 @@ export interface AppOptions {
   variant?: EngineVariant;
   /** Maximum bytes the app may hold above the baseline; allocations beyond it fail. */
   memoryLimit?: number;
+  /** Largest single allocation, in bytes; larger ones fail. As `EngineOptions.blockLimit`. */
+  blockLimit?: number;
   /** localStorage values, applied over data.jsn (objects as objects, other values as strings). */
   storage?: Record<string, unknown>;
   /** Initial input values by manifest name (default: from their resources, else 0). */
@@ -126,6 +128,12 @@ export interface MemoryReport {
   callbacks: Record<string, CallbackStats>;
   /** Allocations refused because of `memoryLimit`. */
   refused: number;
+  /** Largest single allocation allowed; 0 for none. */
+  blockLimit: number;
+  /** Allocation attempts refused because of `blockLimit`, as `MemoryStats.oversize`. */
+  oversize: number;
+  /** Largest of the requests refused because of `blockLimit`; 0 if none. */
+  largestOversize: number;
 }
 
 const DEFAULT_START_TIME = 1780300800; // 2026-06-01T08:00:00Z
@@ -282,7 +290,7 @@ export class App {
   /** Loads a .fea (file path, bytes, or a package from readFea) and runs main.js's top level. */
   static async load(source: string | Uint8Array | FeaPackage, options: AppOptions = {}): Promise<App> {
     const pkg = await readSource(source);
-    const engine = await Engine.create({ variant: options.variant ?? 'lowmem' });
+    const engine = await Engine.create({ variant: options.variant ?? 'lowmem', blockLimit: options.blockLimit });
     try {
       const storage = new AppStorage();
       if (pkg.data) storage.load(pkg.data);
@@ -558,13 +566,17 @@ export class App {
   }
 
   memory(): MemoryReport {
+    const s = this.engine.stats();
     return {
       variant: this.engine.variant,
       baseline: this.baseline,
       mainJsBytes: this.package.mainJs.length,
       checkpoints: [...this.checkpoints],
       callbacks: structuredClone(this.callbackStats),
-      refused: this.engine.stats().refused,
+      refused: s.refused,
+      blockLimit: this.engine.blockLimit,
+      oversize: s.oversize,
+      largestOversize: s.largestOversize,
     };
   }
 

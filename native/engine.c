@@ -219,8 +219,9 @@ static void *raw_realloc(void *ptr, size_t req) {
 #endif
 
 static struct {
-  double live, peak, blocks, allocs, total, max_req, max_engine_req, refused;
+  double live, peak, blocks, allocs, total, max_req, max_engine_req, refused, oversize, max_oversize;
   size_t limit;
+  size_t block_limit; /* largest single block; 0 for none */
 } st;
 
 static duk_context *ctx;
@@ -253,9 +254,18 @@ static void note_grow(size_t req, int engine) {
   st.allocs++;
 }
 
+/* Whether a request for size bytes is over the block limit; if so, it is counted as refused. */
+static int over_block_limit(size_t size) {
+  if (!st.block_limit || size <= st.block_limit) return 0;
+  st.oversize++;
+  if (size > st.max_oversize) st.max_oversize = (double) size;
+  return 1;
+}
+
 static void *eng_alloc(void *ud, duk_size_t size) {
   (void) ud;
   if (size == 0) return NULL;
+  if (over_block_limit(size)) return NULL;
   if (st.limit && st.live + size > st.limit) { st.refused++; return NULL; }
   void *p = raw_alloc(size);
   if (!p) { st.refused++; return NULL; }
@@ -279,6 +289,7 @@ static void *eng_realloc(void *ud, void *ptr, duk_size_t size) {
   if (size == 0) { eng_free(ud, ptr); return NULL; }
   size_t old = raw_size(ptr);
   int engine = size > old && engine_block(ptr);
+  if (size > old && over_block_limit(size)) return NULL;
   if (size > old && st.limit && st.live - old + size > st.limit) { st.refused++; return NULL; }
   void *n = raw_realloc(ptr, size);
   if (!n) { st.refused++; return NULL; }
@@ -871,7 +882,7 @@ static duk_ret_t init_refs(duk_context *c, void *udata) {
   return 0;
 }
 
-EXPORT int engine_init(double limit) {
+EXPORT int engine_init(double limit, double block_limit) {
   memset(&st, 0, sizeof(st));
   a_init();
   ctx = duk_create_heap(eng_alloc, eng_realloc, eng_free, NULL, eng_fatal);
@@ -883,6 +894,7 @@ EXPORT int engine_init(double limit) {
   duk_gc(ctx, 0);
   duk_gc(ctx, 0);
   st.limit = (size_t) limit;
+  st.block_limit = (size_t) block_limit;
   reset_peak();
   return 0;
 }
@@ -985,8 +997,10 @@ EXPORT void engine_reset_peak(void) { reset_peak(); }
 
 EXPORT void engine_set_limit(double limit) { st.limit = (size_t) limit; }
 
-/* out[0..7]: live, peak, blocks, allocations, total allocated, largest request, refused, largest request
- * for an engine block (see engine_block). */
+EXPORT void engine_set_block_limit(double block_limit) { st.block_limit = (size_t) block_limit; }
+
+/* out[0..9]: live, peak, blocks, allocations, total allocated, largest request, refused, largest request
+ * for an engine block (see engine_block), requests refused for the block limit, the largest of those. */
 EXPORT void engine_stats(double *out) {
   out[0] = st.live;
   out[1] = st.peak;
@@ -996,6 +1010,8 @@ EXPORT void engine_stats(double *out) {
   out[5] = st.max_req;
   out[6] = st.refused;
   out[7] = st.max_engine_req;
+  out[8] = st.oversize;
+  out[9] = st.max_oversize;
 }
 
 /* ------------------------------------------------------------------------------------------------

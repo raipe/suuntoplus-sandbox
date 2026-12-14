@@ -18,7 +18,8 @@ evaluate, timers and subscriptions, onExerciseEnd and getSummaryOutputs, and pri
   app called that are approximated or not simulated yet
 
 All figures are above the baseline (the engine and the watch's native functions). `--memory-limit <bytes>` runs
-with a heap budget; `--json <file>` writes everything as JSON. `--help` lists all options.
+with a heap budget; single allocations over 4,096 bytes fail, as on the watch, and are reported (`--block-limit
+<bytes>` changes the limit, 0 removes it); `--json <file>` writes everything as JSON. `--help` lists all options.
 
 Resources have no value unless given. `--resource <path=value>` sets one; `--exercise-resources` sets common
 ones to a steady run (heart rate, speed, distance, duration, altitude, activity, location), and `--resource`

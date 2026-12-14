@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
-import { Engine, JsError, JsRef, type EngineVariant } from '../src/index.ts';
+import { Engine, JsError, JsRef, WATCH_BLOCK_LIMIT, type EngineVariant } from '../src/index.ts';
 
 for (const variant of ['lowmem', 'default'] as EngineVariant[]) {
   describe(`Engine (${variant})`, () => {
@@ -180,8 +180,9 @@ for (const variant of ['lowmem', 'default'] as EngineVariant[]) {
             for (var i = 0; i < 100; i++) { try { null.x; } catch (e) { caught++; } }
             eq('try/catch', caught, 100);
             function depth(n) { return n === 0 ? 0 : 1 + depth(n - 1); }
-            eq('recursion', depth(500), 500);
-            // lowmem's heap (256 KB) runs out before the call depth limit: an Error rather than a RangeError.
+            eq('recursion', depth(100), 100);
+            // In lowmem the value stack reaches the block limit before the call depth limit: an Error rather
+            // than a RangeError.
             try { (function r() { r(); })(); fails.push('no stack overflow'); }
             catch (e) { eq('overflow', e instanceof ${variant === 'default' ? 'RangeError' : 'Error'}, true); }
             return fails.join('; ');
@@ -211,7 +212,7 @@ describe('memory', () => {
   });
 
   it('tracks peak and largest request, and resets them', async () => {
-    const engine = await Engine.create();
+    const engine = await Engine.create({ blockLimit: 0 });
     engine.resetPeak();
     const base = engine.stats();
     engine.evaluate('(function () { var t = new Uint8Array(10000); })();');
@@ -228,7 +229,7 @@ describe('memory', () => {
 
   for (const variant of ['lowmem', 'default'] as const) {
     it(`counts value stack growth as an engine request, not the largest request (${variant})`, async () => {
-      const engine = await Engine.create({ variant });
+      const engine = await Engine.create({ variant, blockLimit: 0 });
       engine.resetPeak();
       // join pushes every element onto the value stack: it grows far beyond the 2,000-character result.
       engine.evaluate('var s = new Array(2001).join("x");');
@@ -293,6 +294,45 @@ describe('memory', () => {
     engine.setHeapLimit(undefined);
     assert.equal(engine.evaluate('held.push(new Uint8Array(4000))'), count + 1);
     engine.dispose();
+  });
+
+  describe('block limit', () => {
+    it('is the watch limit in lowmem and none in default', async () => {
+      const lowmem = await Engine.create();
+      assert.equal(lowmem.blockLimit, WATCH_BLOCK_LIMIT);
+      lowmem.dispose();
+      const stock = await Engine.create({ variant: 'default' });
+      assert.equal(stock.blockLimit, 0);
+      assert.equal(stock.evaluate('new Uint8Array(8000).length'), 8000);
+      stock.dispose();
+    });
+
+    it('refuses larger requests; scripts see an error', async () => {
+      const engine = await Engine.create();
+      assert.equal(engine.evaluate('new Uint8Array(4084).length'), 4084); // 4,096 B with its header
+      assert.equal(engine.stats().oversize, 0);
+      const failed = engine.evaluate('try { new Uint8Array(4085); false; } catch (e) { e instanceof Error; }');
+      assert.equal(failed, true);
+      const s = engine.stats();
+      assert.equal(s.oversize, 11); // one attempt and 10 retries, as the watch logs
+      assert.equal(s.largestOversize, 4097);
+      assert.equal(s.refused, 0);
+      engine.setBlockLimit(undefined);
+      assert.equal(engine.evaluate('new Uint8Array(4085).length'), 4085);
+      engine.dispose();
+    });
+
+    // Measured on a watch with calibration/block-limit (2026-12-14).
+    it('stops growing arrays, strings and objects where the watch does', async () => {
+      const engine = await Engine.create();
+      const grow = (setup: string, step: string) =>
+        engine.evaluate(`${setup} var n = 0; try { for (;;) { ${step} n++; } } catch (e) {} n;`);
+      assert.equal(grow('var a = [];', 'a.push(n);'), 502);
+      assert.equal(grow("var s = '';", "s += 'x';"), 4083);
+      assert.equal(grow('var o = {};', "o['k' + n] = n;"), 309);
+      assert.equal(engine.stats().largestOversize, 4540);
+      engine.dispose();
+    });
   });
 
   it('holding a few references does not grow the heap', async () => {

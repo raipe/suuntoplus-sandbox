@@ -50,11 +50,12 @@ app.dispose();
 
 ## How close to the watch
 
-The engine is Duktape, as on the watch; its low-memory configuration matches the watch's buffer headers to the
-byte. The figures are not calibrated against a watch, and how much heap an app gets there and how its
-allocator behaves are not known, so treat them as a close estimate for comparing versions of an app and finding
-what takes memory, and test on a watch before relying on an app. See [How close to the watch](docs/accuracy.md),
-and how to [help calibrate](docs/accuracy.md#help-calibrate) with a watch's out-of-memory log lines.
+The engine is Duktape, as on the watch; its low-memory configuration asks for the same sizes as the watch where
+they were measured, and fails single allocations over 4,096 bytes as the watch does. How much heap an app gets
+there and how its allocator fragments are not known, so treat the figures as a close estimate for comparing
+versions of an app and finding what takes memory, and test on a watch before relying on an app. See
+[How close to the watch](docs/accuracy.md), and how to [help calibrate](docs/accuracy.md#help-calibrate) with a
+watch's out-of-memory log lines.
 
 ## Development
 

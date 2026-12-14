@@ -23,6 +23,8 @@ Options:
   --ticks <n>            seconds of exercise (evaluate calls), default 60
   --variant <name>       engine build: lowmem (default, closest to the watch) or default
   --memory-limit <bytes> fail allocations above this many app bytes (exit code 1 if any fail)
+  --block-limit <bytes>  fail single allocations larger than this (exit code 1 if any fail); default 4096
+                         (the watch's) for lowmem, none for default; 0 for none
   --input <name=value>   input value (JSON, or else a string); repeatable
   --resource <path=value> resource value, e.g. /Activity/Current/Speed=3.2 (JSON, or else a string); repeatable
   --exercise-resources   values for common resources (a steady run: heart rate, speed, distance...);
@@ -109,6 +111,7 @@ async function main(): Promise<number> {
         ticks: { type: 'string' },
         variant: { type: 'string' },
         'memory-limit': { type: 'string' },
+        'block-limit': { type: 'string' },
         input: { type: 'string', multiple: true },
         resource: { type: 'string', multiple: true },
         'exercise-resources': { type: 'boolean' },
@@ -141,6 +144,11 @@ async function main(): Promise<number> {
   const memoryLimit = o['memory-limit'] === undefined ? undefined : Number(o['memory-limit']);
   if (!Number.isInteger(ticks) || ticks < 1 || (memoryLimit !== undefined && !(memoryLimit > 0))) {
     console.error('--ticks and --memory-limit need positive numbers');
+    return 2;
+  }
+  const blockLimit = o['block-limit'] === undefined ? undefined : Number(o['block-limit']);
+  if (blockLimit !== undefined && !(Number.isInteger(blockLimit) && blockLimit >= 0)) {
+    console.error('--block-limit needs a whole number of bytes (0 for none)');
     return 2;
   }
 
@@ -206,6 +214,7 @@ async function main(): Promise<number> {
       peripheral,
       variant,
       memoryLimit,
+      blockLimit,
       inputs: pairs(o.input, 'input'),
       resources: { ...(o['exercise-resources'] ? exerciseResources() : {}), ...pairs(o.resource, 'resource') },
       storage: pairs(o.storage, 'storage'),
@@ -299,6 +308,12 @@ async function main(): Promise<number> {
       const refused = memory.refused ? `${memory.refused} allocations refused` : 'not exceeded';
       console.log(`Memory limit ${n(memoryLimit)} B: ${refused}`);
     }
+    if (memory.blockLimit > 0) {
+      const oversize = memory.oversize
+        ? `${memory.oversize} allocation attempts refused, largest request ${n(memory.largestOversize)} B`
+        : 'not exceeded';
+      console.log(`Block limit ${n(memory.blockLimit)} B: ${oversize}`);
+    }
     const outputList = Object.entries(outputs).map(([k, val]) => `${k}=${JSON.stringify(val)}`);
     console.log(`\nOutputs: ${outputList.join(', ') || '(none)'}`);
     const viewNote = result.view ? ` (view scripts of ${result.view} run; not rendered)` : '';
@@ -350,7 +365,7 @@ Display calls (recorded, not drawn): ${[...display].map(([fn, c]) => `${fn} x${c
   }
 
   app.dispose();
-  return result.errors > 0 || memory.refused > 0 ? 1 : 0;
+  return result.errors > 0 || memory.refused > 0 || memory.oversize > 0 ? 1 : 0;
 }
 
 process.exitCode = await main();

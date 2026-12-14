@@ -3,6 +3,7 @@ export {
   Engine,
   JsError,
   JsRef,
+  WATCH_BLOCK_LIMIT,
   type CallOptions,
   type EngineLayout,
   type EngineOptions,

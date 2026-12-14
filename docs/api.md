@@ -20,9 +20,9 @@ app.dispose();
 ```
 
 - `App.load` takes a path, bytes, or a package from `readFea`. Options: `variant`, `memoryLimit` (app bytes
-  above the baseline), `resources` (values or functions of the simulated time), `inputs`, `storage` (over
-  `data.jsn`), `startTime` (for `/Dev/Time`), `utcOffset` (for `/Dev/Time/LocalTime` and
-  `/Dev/Time/LocalTime/Min`), `canvasSize`.
+  above the baseline), `blockLimit` (as for `Engine.create`), `resources` (values or functions of the simulated
+  time), `inputs`, `storage` (over `data.jsn`), `startTime` (for `/Dev/Time`), `utcOffset` (for
+  `/Dev/Time/LocalTime` and `/Dev/Time/LocalTime/Min`), `canvasSize`.
 - `call(callback, eventId?)` runs a callback through the minified dispatcher, only if main.js implements it.
   Work it causes (subscriptions, `$.get` callbacks, events put to `/Zapp/{zapp_index}/Event`) runs after it.
 - `tick(seconds?)` advances the simulated clock to the next whole second: time-dependent resources, BLE events
@@ -100,9 +100,12 @@ engine.dispose();
   requested with `asRef: true`, come back as a `JsRef`; release it when done, it keeps the value alive.
 - `call`, `get`, `set` work on references. `engine.global` is the global object.
 - `defineFunction(target, name, fn)` installs a host function. Host functions can call back into the engine.
+- `Engine.create` options: `variant`, `heapLimit`, `blockLimit` (largest single allocation; default
+  `WATCH_BLOCK_LIMIT`, 4,096 bytes, for lowmem, none for default; 0 for none).
 - `stats()` gives live bytes, peak, blocks, allocation counts, the largest request, the largest request for
-  one of the engine's own blocks (a value stack or the string table) and refused allocations (requested sizes,
-  allocator overhead excluded). `resetPeak()`, `gc()`, `setHeapLimit()`, `layout()`.
+  one of the engine's own blocks (a value stack or the string table), refused allocations, and attempts
+  refused for the block limit with the largest of those requests (requested sizes, allocator overhead
+  excluded). `resetPeak()`, `gc()`, `setHeapLimit()`, `setBlockLimit()`, `layout()`.
 - `heapWalk()` lists every string, object and buffer with its bytes, a description and, for functions and
   code, the source it was compiled from (the `name` given to `evaluate`).
 

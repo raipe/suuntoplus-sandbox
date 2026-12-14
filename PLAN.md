@@ -110,7 +110,9 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
      elements (next request 4,528 B), a string at 4,083 characters (4,097 B), an object at 309 properties
      (4,540 B), and `new Function` of 200 one-statement lines compiles but 400 fail (4,381 B). The sandbox's
      lowmem build makes exactly these requests (its first compile request over 4,096 B is 4,381 B, at 253
-     statements), but has no cap.
+     statements). lowmem now refuses requests over 4,096 B too (see Decisions).
+   - To measure: how deep recursion goes. In the sandbox it stops after 233 calls, when the value stack
+     passes 4 KB; 2.1.1 keeps its calls in a growing array, so its limit may differ.
    - Each failed request is logged 11 times: Duktape's allocation retries (one try, then 10 with an
      emergency GC first).
    - **The engine is Duktape 2.1.1** (`Duktape.version` 20101), not 2.7.0. `Duktape.env` is `"ROM"` and
@@ -169,6 +171,10 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
   256 KB arena (what 16-bit pointers / 4 can address) with a best-fit allocator of our own; the watch's
   allocator is unknown, so where fragmentation makes allocations fail is not modelled. Unbounded recursion
   now runs out of memory before Duktape's call depth limit, as on a ~130 KB watch heap.
+- **Block limit in lowmem** (2026-12-14): requests over 4,096 B fail, as measured on a watch, after the
+  heap is created (the watch's built-ins are in ROM, ours are not). On by default so that apps fail in the
+  sandbox where they would on the watch; `blockLimit: 0` / `--block-limit 0` turns it off. Refusals are
+  counted per attempt, as the watch logs them (11 per request), and fail the CLI run (exit code 1).
 - **Real BLE devices: record, then replay** (2026-12-07): a device app runs against a real device once, in real
   time, and the session is recorded; replaying it on the simulated clock gives repeatable tests and memory runs
   on real data without hardware. Chosen over a recorder without the app, which records only devices that stream
@@ -251,7 +257,7 @@ Findings to follow up:
 - **Array.prototype.join grows the value stack.** `new Array(2001).join('x')` left ~16 KB held after the call:
   Duktape's value stack grew and is only shrunk by a mark-and-sweep GC. Joining large arrays may cost
   apps far more than the result string. Found while writing a calibration app; the watch should behave the same
-  if its engine matches.
+  if its engine matches. With the block limit, joining about 500 elements or more fails outright.
 - **Engine blocks in "largest block"** (fixed 2026-12-12). evaluate's ~1 KB largest block was the value stack
   growing, not app data. Value stacks and the string table are now reported apart ("engine block",
   `largestEngineRequest`). When an app runs out of memory on the watch, either kind can be the failed `JSalloc`.

@@ -300,7 +300,9 @@ describe('App memory', () => {
   });
 
   it('reports value stack growth apart from the largest block', async () => {
-    const app = await App.load(pkg(['evaluate'], 'return function(){return new Array(2001).join("x").length}'));
+    const app = await App.load(pkg(['evaluate'], 'return function(){return new Array(2001).join("x").length}'), {
+      blockLimit: 0,
+    });
     app.tick();
     const s = app.memory().callbacks.evaluate!;
     assert.ok(s.maxLargestRequest < 2100, `largest block ${s.maxLargestRequest}`);
@@ -322,6 +324,18 @@ describe('App memory', () => {
     const n = app.call('evaluate') as number;
     assert.ok(n >= 8 && n <= 10, `held ${n}`);
     assert.ok(app.memory().refused > 0);
+    app.dispose();
+  });
+
+  it("fails single allocations over the watch's block limit", async () => {
+    const app = await App.load(
+      pkg(['evaluate'], 'return function(){try{new Uint8Array(5000);return "made"}catch(e){return "failed"}}'),
+    );
+    assert.equal(app.call('evaluate'), 'failed');
+    const m = app.memory();
+    assert.equal(m.blockLimit, 4096);
+    assert.equal(m.oversize, 11);
+    assert.equal(m.largestOversize, 5012);
     app.dispose();
   });
 });

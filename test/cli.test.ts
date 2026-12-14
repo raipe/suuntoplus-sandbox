@@ -70,6 +70,14 @@ describe('command line', () => {
     assert.match(r.stdout, /allocations refused/);
   });
 
+  it('reports the block limit, and exits 1 when a request exceeds it', () => {
+    const ok = run(fixture('counter'), '--ticks', '3');
+    assert.match(ok.stdout, /Block limit 4,096 B: not exceeded/);
+    const r = run(fixture('leaky'), '--ticks', '300', '--block-limit', '2048');
+    assert.equal(r.status, 1);
+    assert.match(r.stdout, /Block limit 2,048 B: \d+ allocation attempts refused, largest request [\d,]+ B/);
+  });
+
   it('exits 2 on bad usage or an unreadable package', () => {
     assert.equal(run().status, 2);
     assert.equal(run(fixture('counter'), '--ticks', 'x').status, 2);

@@ -258,7 +258,7 @@ describe('views', () => {
   });
 
   it('view memory counts: globals from onLoad stay after the view closes', async () => {
-    const xml = '<uiView><onLoad>var big=new Array(500).join("x");</onLoad></uiView>';
+    const xml = '<uiView><onLoad>var big=new Array(301).join("xx");</onLoad></uiView>';
     const app = await App.load(pkg([], 'return function(){}', {}, { 't.xml': xml }));
     const before = app.checkpoint('before').live;
     app.openView('t');

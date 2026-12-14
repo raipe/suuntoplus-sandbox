@@ -9,10 +9,18 @@ export type { JsValue } from './codec.ts';
 /** Engine build. `lowmem` matches what is known of the watch; `default` is Duktape's stock config (an upper bound). */
 export type EngineVariant = 'lowmem' | 'default';
 
+/** The watch's largest single allocation, in bytes: its allocator refuses any larger request. */
+export const WATCH_BLOCK_LIMIT = 4096;
+
 export interface EngineOptions {
   variant?: EngineVariant;
   /** Fail allocations that would take live bytes above this. Omit for no limit. */
   heapLimit?: number;
+  /**
+   * Fail any single allocation larger than this many bytes, made after the heap is created. Default:
+   * `WATCH_BLOCK_LIMIT` for lowmem, none for default. 0 for none.
+   */
+  blockLimit?: number;
 }
 
 /** What `evaluate` compiles: a script, the body of a function (returns the function), or one expression. */
@@ -52,6 +60,13 @@ export interface MemoryStats {
   largestEngineRequest: number;
   /** Allocations refused because of the heap limit. */
   refused: number;
+  /**
+   * Allocation attempts refused because of the block limit. Duktape makes up to 11 attempts per request,
+   * with a GC before each retry; the watch logs each failed attempt.
+   */
+  oversize: number;
+  /** Largest of the requests refused because of the block limit; 0 if none. */
+  largestOversize: number;
 }
 
 /** Struct sizes (bytes) of the engine build, and the options that change them. */
@@ -136,7 +151,7 @@ interface EngineModule {
   hostCall?: (id: number, ptr: number, len: number) => number;
   _malloc(size: number): number;
   _free(ptr: number): void;
-  _engine_init(limit: number): number;
+  _engine_init(limit: number, blockLimit: number): number;
   _engine_destroy(): void;
   _engine_eval(src: number, len: number, name: number, kind: number, flags: number): number;
   _engine_call(fn: number, self: number, args: number, len: number, flags: number): number;
@@ -148,6 +163,7 @@ interface EngineModule {
   _engine_gc(): void;
   _engine_reset_peak(): void;
   _engine_set_limit(limit: number): void;
+  _engine_set_block_limit(blockLimit: number): void;
   _engine_stats(out: number): void;
   _engine_layout(): number;
   _engine_heap_walk(): number;
@@ -157,7 +173,7 @@ interface EngineModule {
 const AS_REF = 1;
 const KIND: Record<SourceKind, number> = { program: 0, functionBody: 1, expression: 2 };
 /** Number of doubles engine_stats writes. */
-const STATS_SLOTS = 8;
+const STATS_SLOTS = 10;
 const encoder = new TextEncoder();
 
 export class Engine {
@@ -166,6 +182,7 @@ export class Engine {
   readonly global: JsRef;
 
   private readonly m: EngineModule;
+  private currentBlockLimit: number;
   private readonly hostFunctions: HostFunction[] = [];
   private readonly statsPtr: number;
   private disposed = false;
@@ -174,9 +191,10 @@ export class Engine {
   /** References to release once no host function is running (see releaseLater). */
   private readonly deferred: JsRef[] = [];
 
-  private constructor(m: EngineModule, variant: EngineVariant) {
+  private constructor(m: EngineModule, variant: EngineVariant, blockLimit: number) {
     this.m = m;
     this.variant = variant;
+    this.currentBlockLimit = blockLimit;
     this.global = new JsRef(this, 0);
     this.statsPtr = m._malloc(STATS_SLOTS * 8);
     m.hostCall = (id, ptr, len) => this.hostCall(id, ptr, len);
@@ -193,9 +211,10 @@ export class Engine {
       print: (s: string) => console.log(s),
       printErr: (s: string) => console.error(s),
     });
-    const rc = m._engine_init(options.heapLimit ?? 0);
+    const blockLimit = options.blockLimit ?? (variant === 'lowmem' ? WATCH_BLOCK_LIMIT : 0);
+    const rc = m._engine_init(options.heapLimit ?? 0, blockLimit);
     if (rc !== 0) throw new Error(`engine heap creation failed (${rc})`);
-    return new Engine(m, variant);
+    return new Engine(m, variant, blockLimit);
   }
 
   /** Compiles and runs source code. See `SourceKind`. */
@@ -317,6 +336,18 @@ export class Engine {
     this.m._engine_set_limit(bytes ?? 0);
   }
 
+  /** Largest single allocation allowed, in bytes; 0 for none. */
+  get blockLimit(): number {
+    return this.currentBlockLimit;
+  }
+
+  /** Sets the largest single allocation allowed, in bytes; 0 or undefined for none. */
+  setBlockLimit(bytes: number | undefined): void {
+    this.check();
+    this.currentBlockLimit = bytes ?? 0;
+    this.m._engine_set_block_limit(this.currentBlockLimit);
+  }
+
   stats(): MemoryStats {
     this.check();
     this.m._engine_stats(this.statsPtr);
@@ -330,6 +361,8 @@ export class Engine {
       largestRequest: f[5]!,
       refused: f[6]!,
       largestEngineRequest: f[7]!,
+      oversize: f[8]!,
+      largestOversize: f[9]!,
     };
   }
 
