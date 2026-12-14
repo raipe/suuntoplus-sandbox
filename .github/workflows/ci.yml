@@ -62,8 +62,10 @@ jobs:
       - run: node scripts/build-wasm.mjs
       - name: Compare with the committed wasm/
         # Contents only: file modes are not part of the build output (emcc may mark files executable).
+        # Intent-to-add makes files the build created but the commit lacks show up in the diff.
         run: |
           ls -l wasm/
+          git add --intent-to-add -- wasm/
           git -c core.fileMode=false diff --summary --stat -- wasm/
           if ! git -c core.fileMode=false diff --quiet -- wasm/; then
             echo "::error::wasm/ differs from a clean build. Rebuild with Emscripten ${{ steps.versions.outputs.emscripten }} and commit, or take the files from the wasm artifact of this run."
