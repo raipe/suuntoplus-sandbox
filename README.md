@@ -87,4 +87,5 @@ rebuild them with `npm run build-fixtures` (needs the SuuntoPlus Editor extensio
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The engine is Duktape (MIT, Copyright (c) 2013-present by Duktape authors).
+MIT, see [LICENSE](LICENSE). The engine is Duktape (MIT, Copyright (c) 2013-present by Duktape authors); its
+license, authors and third-party notices ship in [wasm/duktape/](wasm/duktape/).

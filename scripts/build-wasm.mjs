@@ -5,7 +5,7 @@
 // Needs Duktape (node scripts/fetch-duktape.mjs) and Emscripten: `emcc` from the EMCC environment
 // variable, else .toolchain/emsdk, else PATH. The output is committed, so package users need neither.
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DUKTAPE_VERSION, EMSCRIPTEN_VERSION } from './versions.mjs';
@@ -88,4 +88,10 @@ for (const [name, overrides] of Object.entries(VARIANTS)) {
   }
   console.log(`built wasm/engine-${name} (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
 }
-copyFileSync(join(ROOT, 'vendor', `duktape-${DUKTAPE_VERSION}`, 'LICENSE.txt'), join(OUT, 'DUKTAPE-LICENSE.txt'));
+// LICENSE.txt names AUTHORS.rst as the copyright holders; licenses/ covers the hash and PRNG algorithms.
+const DIST = join(ROOT, 'vendor', `duktape-${DUKTAPE_VERSION}`);
+mkdirSync(join(OUT, 'duktape', 'licenses'), { recursive: true });
+const licenses = readdirSync(join(DIST, 'licenses')).map((f) => join('licenses', f));
+for (const file of ['LICENSE.txt', 'AUTHORS.rst', ...licenses]) {
+  copyFileSync(join(DIST, file), join(OUT, 'duktape', file));
+}

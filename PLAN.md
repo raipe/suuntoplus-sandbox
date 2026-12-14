@@ -130,7 +130,9 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
 
 - **Template scripts** are compiled and run (without UI) so their memory is counted (2026-12-06).
 - **Name**: `suuntoplus-sandbox`, one package; GitHub first, npm maybe later (2026-12-06).
-- **License**: MIT. Duktape is MIT too; its license must ship with the `.wasm` (2026-12-06).
+- **License**: MIT. Duktape is MIT too; its license must ship with the `.wasm` (2026-12-06). It does, in
+  `wasm/duktape/`, with `AUTHORS.rst` (the license's copyright holders) and Duktape's third-party notices
+  (2026-12-14).
 - **Pointer compression in lowmem** (2026-12-06): 16-bit heap pointers and 4-byte alignment, because the
   watch's buffer header (12 bytes) matches only that. Objects and buffers got smaller (a buffer's header by
   4 B, an object with one property by 16 B); strings did not, they keep a full next pointer. The heap is a
