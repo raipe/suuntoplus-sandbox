@@ -1,0 +1,46 @@
+<uiView
+  onLoad="
+    var uiLog = function (s) {
+      while (s.length > 0) {
+        systemEvent('u ' + s.substring(0, 50));
+        s = s.substring(50);
+      }
+    };
+    var uiStep = function (name, fn) {
+      uiLog('step ' + name);
+      try {
+        fn();
+      } catch (e) {
+        uiLog(name + ' threw ' + e.name + ': ' + e.message);
+      }
+    };
+    uiStep('types', function () {
+      uiLog('JSON:' + typeof JSON);
+      uiLog('Date:' + typeof Date);
+      uiLog('Function:' + typeof Function);
+      uiLog('evalFile:' + typeof evalFile);
+      uiLog('localStorage:' + typeof localStorage);
+      uiLog('setText:' + typeof setText);
+      uiLog('setTimeout:' + typeof setTimeout);
+    });
+    uiStep('strictness', function () {
+      uiLog('this ' + typeof (function () { return this; })());
+      try {
+        uiUndeclaredProbeVariable = 1;
+        uiLog('undeclared ok');
+      } catch (e) {
+        uiLog('undeclared threw ' + e.name);
+      }
+    });
+    uiStep('globals', function () {
+      var g = new Function('return this;')();
+      uiLog('fnThis ' + typeof g);
+      uiLog('global ' + Object.getOwnPropertyNames(g).join(' '));
+    });
+    uiLog('onLoad done');">
+  <div id="suuntoplus">
+    <div class="cm-mid p-hc" style="top:40%">
+      <span class="f-num sp-d-xs"><eval input="Zapp/{zapp_index}/Output/step" outputFormat="Count_Threedigits" /></span>
+    </div>
+  </div>
+</uiView>

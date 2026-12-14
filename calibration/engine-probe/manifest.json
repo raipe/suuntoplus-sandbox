@@ -1,0 +1,11 @@
+{
+  "name": "Engine probe",
+  "version": "1.0",
+  "author": "suuntoplus-sandbox calibration",
+  "description": "Logs engine features and strict mode",
+  "type": "feature",
+  "usage": "workout",
+  "modificationTime": 1796500000,
+  "out": [{ "name": "step" }],
+  "template": [{ "name": "t.html" }]
+}

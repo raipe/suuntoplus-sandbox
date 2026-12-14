@@ -103,6 +103,36 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
    - There is no `Date`: `typeof Date` is `"undefined"` in a template script, and `Date.now()` there made the
      watch log `WRN UI_FRAMEWORK : JS elem[980001]._onLoad()`, its line for a template script that threw.
      The build tool rejects `Date` in main.js but not in ext files or templates. The sandbox removes it.
+   Probed again on 2026-12-14 with the apps in `calibration/`, this time without filling the heap:
+   - **A single allocation is capped at 4,096 B.** A larger request fails as `JSalloc:<bytes> oversize`
+     however much is free, the same at exercise start, later in the exercise and from a template script.
+     Measured in `block-limit`: `Uint8Array(4084)` is the longest (4,096 B), a pushed array stops at 502
+     elements (next request 4,528 B), a string at 4,083 characters (4,097 B), an object at 309 properties
+     (4,540 B), and `new Function` of 200 one-statement lines compiles but 400 fail (4,381 B). The sandbox's
+     lowmem build makes exactly these requests (its first compile request over 4,096 B is 4,381 B, at 253
+     statements), but has no cap.
+   - Each failed request is logged 11 times: Duktape's allocation retries (one try, then 10 with an
+     emergency GC first).
+   - **The engine is Duktape 2.1.1** (`Duktape.version` 20101), not 2.7.0. `Duktape.env` is `"ROM"` and
+     `Duktape` has only `env` and `version` (no `info`, `fin`, `gc`), so built-ins are probably in ROM and
+     not in the heap. The request sizes above match 2.7.0's anyway.
+   - **main.js and template scripts are strict code**: `this` in a plain call is `undefined`, assigning an
+     undeclared variable throws a ReferenceError, `arguments.callee` throws a TypeError. The sandbox runs
+     them sloppy.
+   - **No `JSON`, `RegExp` or `Date`**, in main.js and in templates (`Date` checked in templates only;
+     the build tool rejects it in main.js). Present: Math, Function, eval, TextEncoder, TextDecoder,
+     ArrayBuffer, DataView, Float64Array, Uint8ClampedArray. Missing: Proxy, Reflect, Symbol, Promise, Map,
+     CBOR, print, require. Errors carry a number as their message (`TypeError: 6`), `stack` is a string,
+     `lineNumber` is missing.
+   - **The global object is the firmware's.** `new Function('return this;')()` (sloppy code) reaches it in
+     both contexts, and its own properties are the same list there: the firmware UI's globals (`gc bFun
+     setVis nvi osp nsto ... inExercise ... sfHr ... buildSummaryZoneGraph`, ~150 names), none of the
+     standard built-ins (probably inherited from a ROM global) and none of the app's natives (`$`,
+     `evalFile`, ...) or variables. So `var`s in a template's `onLoad` are not globals on the watch, unlike
+     in the sandbox; where they live (a scope per view?) is not known. Apps share the global object with
+     the firmware's own scripts, which fits the earlier sign that they share its heap.
+   - `systemEvent` lines are cut after about 53 characters of text.
+   - Idea: the firmware has a global `gc` function; calling it might force a GC and help measure timing.
    Ideas: ask Suunto about a way to read the script heap; the firmware's `JSalloc` log lines when an app
    runs out of memory, compared with the sandbox's largest request.
 
@@ -234,6 +264,7 @@ Findings to follow up:
   registrations and enabled notifications survive the automatic reconnect after 101, and does the app see
   failed reconnect attempts? Do 101 and 112 have charId -1, like 111 and 100?
 
-- **Engine fidelity**: is the watch's build Duktape 2.7.0's `low_memory` config with 16-bit fields and pointers?
-  The buffer header matches it (12 bytes); other structures, the version and the options that only change
+- **Engine fidelity**: the watch runs Duktape 2.1.1 with ROM built-ins (2026-12-14). Is it `low_memory`
+  with 16-bit fields and pointers?
+  The buffer header matches it (12 bytes); other structures and the options that only change
   the engine's own baseline are unconfirmed.

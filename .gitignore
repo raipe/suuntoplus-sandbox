@@ -6,3 +6,4 @@ dist/
 test/apps/**/*.fea
 test/apps/**/*.dev
 docs/superpowers/
+calibration/**/*.fea
