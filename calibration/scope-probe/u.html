@@ -1,0 +1,19 @@
+<!-- The same as t.html with t and u swapped. -->
+<uiView
+  onLoad="
+    systemEvent('u load this:' + typeof this + ' args:' + typeof arguments);
+    systemEvent('u load uCount:' + typeof uCount + ' tCount:' + typeof tCount);
+    var uCount = (typeof uCount === 'number' ? uCount : 0) + 1;
+    systemEvent('u load count ' + uCount);
+    var uFormat = function (x) {
+      systemEvent('u fmt ' + x + ' uCount:' + typeof uCount + ' tCount:' + typeof tCount);
+      return '' + x;
+    };"
+  onActivate="systemEvent('u act uCount:' + typeof uCount + ' this:' + typeof this);"
+  onDeactivate="systemEvent('u deact uCount:' + typeof uCount);">
+  <div id="suuntoplus">
+    <div class="cm-mid p-hc" style="top:40%">
+      <span class="f-num sp-d-xs"><eval input="Zapp/{zapp_index}/Output/step" outputFormat="script x => uFormat(x)" default="-" /></span>
+    </div>
+  </div>
+</uiView>

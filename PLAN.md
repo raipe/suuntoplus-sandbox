@@ -111,8 +111,12 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
      (4,540 B), and `new Function` of 200 one-statement lines compiles but 400 fail (4,381 B). The sandbox's
      lowmem build makes exactly these requests (its first compile request over 4,096 B is 4,381 B, at 253
      statements). lowmem now refuses requests over 4,096 B too (see Decisions).
-   - To measure: how deep recursion goes. In the sandbox it stops after 233 calls, when the value stack
-     passes 4 KB; 2.1.1 keeps its calls in a growing array, so its limit may differ.
+   - **At most 96 calls deep** (`scope-probe`, 2026-12-15). Recursion from `onExerciseStart` stopped after
+     93 calls with an `Error` and a failed 4,160 B request. 2.1.1 keeps its calls in one array of 40 B
+     entries that grows 8 at a time, so 4,160 B is 104 entries and the array cannot grow past 96: the 93
+     calls plus `onExerciseStart` and the two functions above them. So the firmware calls an app callback
+     with nothing below it on the call stack, and a function with many locals may run out of value stack
+     before that. The sandbox (2.7.0 allocates each call separately) went 151 calls deep in the same app.
    - Each failed request is logged 11 times: Duktape's allocation retries (one try, then 10 with an
      emergency GC first).
    - **The engine is Duktape 2.1.1** (`Duktape.version` 20101), not 2.7.0. `Duktape.env` is `"ROM"` and
@@ -132,10 +136,20 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
      setVis nvi osp nsto ... inExercise ... sfHr ... buildSummaryZoneGraph`, ~150 names), none of the
      standard built-ins (probably inherited from a ROM global) and none of the app's natives (`$`,
      `evalFile`, ...) or variables. So `var`s in a template's `onLoad` are not globals on the watch, unlike
-     in the sandbox; where they live (a scope per view?) is not known. Apps share the global object with
+     in the sandbox. Apps share the global object with
      the firmware's own scripts, which fits the earlier sign that they share its heap.
    - `systemEvent` lines are cut after about 53 characters of text.
-   - Idea: the firmware has a global `gc` function; calling it might force a GC and help measure timing.
+   - **Each template load runs `onLoad` as a new strict function** (`scope-probe`, 2026-12-15): `this` is
+     `undefined` and `arguments` an object. Its `var`s are visible to that load's `onActivate`,
+     `onDeactivate` and `outputFormat` scripts (which can call functions defined in `onLoad`), but not to
+     main.js, to the other template, or to the same template loaded again (each load starts from nothing).
+     In `onActivate`, `this` is a number. The sandbox runs these scripts as sloppy global code instead.
+   - **`unload('_cm')` switches the view** about a second later: `getUserInterface` is called again and the
+     returned template loaded and activated. The old view's `onDeactivate` is not called. The sandbox does
+     not switch.
+   - An `outputFormat` script runs twice right after its view activates, then once a second.
+   - The firmware's global `gc` is a script function of 2 parameters (`function () { [ecmascript code] }`),
+     not a native one, so it is probably the UI's own helper, not a garbage collector. Not called.
    Ideas: ask Suunto about a way to read the script heap; the firmware's `JSalloc` log lines when an app
    runs out of memory, compared with the sandbox's largest request.
 

@@ -1,0 +1,25 @@
+<!-- Each line logged starts with the template's name (t; u.html is the same with t and u swapped):
+       t load this:<typeof> args:<typeof>   'this' and 'arguments' at the top of onLoad
+       t load tCount:<typeof> uCount:<typeof>  before tCount is declared: 'number' means onLoad's scope
+                                            was kept from the template's previous load; uCount is u's
+       t load count <n>                     loads of this template that this scope has seen
+       t act / t deact ...                  what onActivate and onDeactivate see
+       t fmt <value> ...                    what an outputFormat script sees, through a function from onLoad -->
+<uiView
+  onLoad="
+    systemEvent('t load this:' + typeof this + ' args:' + typeof arguments);
+    systemEvent('t load tCount:' + typeof tCount + ' uCount:' + typeof uCount);
+    var tCount = (typeof tCount === 'number' ? tCount : 0) + 1;
+    systemEvent('t load count ' + tCount);
+    var tFormat = function (x) {
+      systemEvent('t fmt ' + x + ' tCount:' + typeof tCount + ' uCount:' + typeof uCount);
+      return '' + x;
+    };"
+  onActivate="systemEvent('t act tCount:' + typeof tCount + ' this:' + typeof this);"
+  onDeactivate="systemEvent('t deact tCount:' + typeof tCount);">
+  <div id="suuntoplus">
+    <div class="cm-mid p-hc" style="top:40%">
+      <span class="f-num sp-d-xs"><eval input="Zapp/{zapp_index}/Output/step" outputFormat="script x => tFormat(x)" default="-" /></span>
+    </div>
+  </div>
+</uiView>
