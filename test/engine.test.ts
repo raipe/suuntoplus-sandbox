@@ -190,11 +190,9 @@ for (const variant of ['lowmem', 'default'] as EngineVariant[]) {
             for (var i = 0; i < 100; i++) { try { null.x; } catch (e) { caught++; } }
             eq('try/catch', caught, 100);
             function depth(n) { return n === 0 ? 0 : 1 + depth(n - 1); }
-            eq('recursion', depth(100), 100);
-            // In lowmem the value stack reaches the block limit before the call depth limit: an Error rather
-            // than a RangeError.
+            eq('recursion', depth(90), 90);
             try { (function r() { r(); })(); fails.push('no stack overflow'); }
-            catch (e) { eq('overflow', e instanceof ${variant === 'default' ? 'RangeError' : 'Error'}, true); }
+            catch (e) { eq('overflow', e instanceof RangeError, true); }
             return fails.join('; ');
           })()`;
         assert.equal(engine.evaluate(source, { kind: 'expression' }), '');
@@ -304,6 +302,19 @@ describe('memory', () => {
     engine.setHeapLimit(undefined);
     assert.equal(engine.evaluate('held.push(new Uint8Array(4000))'), count + 1);
     engine.dispose();
+  });
+
+  describe('call depth', () => {
+    it('is at most 96 calls in lowmem, as on the watch', async () => {
+      const source = 'var d = 0; function r() { d++; r(); } try { r(); } catch (e) { d += " " + e.name; } d';
+      const lowmem = await Engine.create();
+      // The program is the first call.
+      assert.equal(lowmem.evaluate(source), '95 RangeError');
+      lowmem.dispose();
+      const stock = await Engine.create({ variant: 'default' });
+      assert.match(String(stock.evaluate(source)), /^\d{3,} RangeError$/);
+      stock.dispose();
+    });
   });
 
   describe('block limit', () => {

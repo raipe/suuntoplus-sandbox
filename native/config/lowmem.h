@@ -77,3 +77,8 @@ static inline void *eng_dec16(duk_uint16_t v) { return v == 0 ? NULL : (void *) 
 /* 4-byte alignment: with 8, the buffer header above pads to 16 bytes. */
 #undef DUK_USE_ALIGN_BY
 #define DUK_USE_ALIGN_BY 4
+
+/* At most 96 calls on the call stack (natives included), as on the watch: its Duktape 2.1.1 keeps them
+ * in one array of 40-byte entries, grown 8 at a time, which the 4,096-byte block limit stops at 96. */
+#undef DUK_USE_CALLSTACK_LIMIT
+#define DUK_USE_CALLSTACK_LIMIT 96

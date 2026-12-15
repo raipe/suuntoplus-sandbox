@@ -116,7 +116,8 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
      entries that grows 8 at a time, so 4,160 B is 104 entries and the array cannot grow past 96: the 93
      calls plus `onExerciseStart` and the two functions above them. So the firmware calls an app callback
      with nothing below it on the call stack, and a function with many locals may run out of value stack
-     before that. The sandbox (2.7.0 allocates each call separately) went 151 calls deep in the same app.
+     before that. The sandbox (2.7.0 allocates each call separately) went 151 calls deep in the same app;
+     lowmem now stops at 96 too (see Decisions).
    - Each failed request is logged 11 times: Duktape's allocation retries (one try, then 10 with an
      emergency GC first).
    - **The engine is Duktape 2.1.1** (`Duktape.version` 20101), not 2.7.0. `Duktape.env` is `"ROM"` and
@@ -185,11 +186,16 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
   4 B, an object with one property by 16 B); strings did not, they keep a full next pointer. The heap is a
   256 KB arena (what 16-bit pointers / 4 can address) with a best-fit allocator of our own; the watch's
   allocator is unknown, so where fragmentation makes allocations fail is not modelled. Unbounded recursion
-  now runs out of memory before Duktape's call depth limit, as on a ~130 KB watch heap.
+  now runs out of memory before Duktape's call depth limit, as on a ~130 KB watch heap (since 2026-12-15 the
+  call depth limit below comes first).
 - **Block limit in lowmem** (2026-12-14): requests over 4,096 B fail, as measured on a watch, after the
   heap is created (the watch's built-ins are in ROM, ours are not). On by default so that apps fail in the
   sandbox where they would on the watch; `blockLimit: 0` / `--block-limit 0` turns it off. Refusals are
   counted per attempt, as the watch logs them (11 per request), and fail the CLI run (exit code 1).
+- **Call depth limit in lowmem** (2026-12-15): 96 calls, as measured on a watch, set at compile time
+  (`DUK_USE_CALLSTACK_LIMIT`). On the watch it is the 4,096 B block limit on 2.1.1's call stack array; 2.7.0
+  allocates each call separately, so the limit stands in for it. The error is a `RangeError` instead of the
+  watch's `Error`.
 - **Real BLE devices: record, then replay** (2026-12-07): a device app runs against a real device once, in real
   time, and the session is recorded; replaying it on the simulated clock gives repeatable tests and memory runs
   on real data without hardware. Chosen over a recorder without the app, which records only devices that stream

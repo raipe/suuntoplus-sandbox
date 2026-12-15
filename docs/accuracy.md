@@ -11,8 +11,9 @@ on the watch, so the sandbox is built from what can be observed:
 - **Block limit, checked on a watch**: the watch refuses any single allocation over 4,096 bytes, however much
   memory is free, and `lowmem` does the same. So an array grown past about 500 elements, a string over 4,083
   characters, an object with more than 309 properties, or a function of more than about 250 short statements
-  fails, and so does a value stack that grows past it (deep recursion, `Array.prototype.join` of a long
-  array). How deep recursion goes on the watch is not measured: 2.1.1 keeps its calls differently.
+  fails, and so does a value stack that grows past it (`Array.prototype.join` of a long array).
+- **Call depth, checked on a watch**: at most 96 calls can be on the call stack, the callback included, and
+  `lowmem` allows the same. There the call that goes too deep throws a `RangeError`; on the watch, an `Error`.
 - **Language, checked on a watch**: main.js and template scripts are strict code, and there is no `Date`,
   `JSON` or `RegExp`. The sandbox runs main.js as strict code and has none of the three. Template scripts
   still run as sloppy global code: on the watch their `var`s are not globals, but where they live is not

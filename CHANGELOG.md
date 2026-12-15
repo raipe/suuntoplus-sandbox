@@ -5,8 +5,8 @@
 - **Engine**: Duktape 2.7.0 compiled to WebAssembly, in Duktape's low-memory configuration (the closest
   known match to the watch) and its stock configuration (an upper bound). Every byte the engine allocates
   is counted, with an optional heap limit. The low-memory configuration refuses single allocations over 4,096
-  bytes, as the watch does. main.js runs as strict code, without `Date`, `JSON` or `RegExp`, as on the
-  watch.
+  bytes and calls more than 96 deep, as the watch does. main.js runs as strict code, without `Date`, `JSON` or
+  `RegExp`, as on the watch.
 - **Apps**: runs built apps (`.fea`, `.dev`) through their callbacks, with resources, inputs and outputs,
   events, timers on a simulated clock, `localStorage`, and the scripts of their templates, without rendering.
 - **Memory reports**: memory at checkpoints, figures per callback and script, growth per tick, and a
