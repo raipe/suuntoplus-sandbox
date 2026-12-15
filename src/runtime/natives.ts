@@ -1,6 +1,6 @@
 // Functions the watch provides to app scripts.
 //
-// Implemented: $ (get, put, subscribe, unsubscribe), control(target, 'REFRESH'), localStorage (getItem,
+// Implemented: $ (get, put, subscribe, unsubscribe), control(target, 'REFRESH'), unload('_cm'), localStorage (getItem,
 // setItem, getObject, setObject), appConn and enabledZappId (BLE, see ble.ts), evalFile,
 // setTimeout/clearTimeout (plus setInterval/clearInterval, which apps use though the reference does not
 // list them), trace, systemEvent, getStyle('css:<selector>', property) from the display's CSS rules.
@@ -43,6 +43,8 @@ export interface NativeHost {
   defer(label: string, fn: JsRef, args: JsValue[]): void;
   /** control(target, command): returns false if the command is not simulated. */
   control(target: string, command: string): boolean;
+  /** unload(view): returns false if the view is not simulated. */
+  unload(view: string): boolean;
   /** appConn's rules, over the app's peripheral. */
   ble: Ble;
   /** Where setText, setStyle and the navigation calls are recorded. */
@@ -62,7 +64,7 @@ export interface NativeContext {
 }
 
 /** Native functions from the SuuntoPlus reference that are not simulated yet. */
-const STUBS = ['unload', 'playIndication', 'gaugeControl'] as const;
+const STUBS = ['playIndication', 'gaugeControl'] as const;
 
 export function describe(v: JsValue): string {
   if (v instanceof JsRef) return '[function]';
@@ -216,6 +218,12 @@ export function installNatives(ctx: NativeContext): void {
     if (!host.control(String(target), String(command))) {
       log('unimplemented', `control(${[target, command, ...rest].map(describe).join(', ')})`);
     }
+  });
+
+  // unload('_cm') reloads the view; other views are not simulated.
+  engine.defineFunction(g, 'unload', (...args) => {
+    dropRefs(args);
+    if (!host.unload(String(args[0]))) log('unimplemented', `unload(${args.map(describe).join(', ')})`);
   });
 
   // Display calls: recorded in host.ui; nothing is drawn.

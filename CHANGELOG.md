@@ -9,6 +9,8 @@
   `RegExp`, as on the watch.
 - **Apps**: runs built apps (`.fea`, `.dev`) through their callbacks, with resources, inputs and outputs,
   events, timers on a simulated clock, `localStorage`, and the scripts of their templates, without rendering.
+  Each view load's scripts share one strict function scope, as on the watch, and `unload('_cm')` switches
+  views.
 - **Memory reports**: memory at checkpoints, figures per callback and script, growth per tick, and a
   breakdown of what an app holds.
 - **BLE**: device apps run against a simulated peripheral, or a real device through Web Bluetooth, in real

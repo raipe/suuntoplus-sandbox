@@ -15,9 +15,12 @@ on the watch, so the sandbox is built from what can be observed:
 - **Call depth, checked on a watch**: at most 96 calls can be on the call stack, the callback included, and
   `lowmem` allows the same. There the call that goes too deep throws a `RangeError`; on the watch, an `Error`.
 - **Language, checked on a watch**: main.js and template scripts are strict code, and there is no `Date`,
-  `JSON` or `RegExp`. The sandbox runs main.js as strict code and has none of the three. Template scripts
-  still run as sloppy global code: on the watch their `var`s are not globals, but where they live is not
-  known.
+  `JSON` or `RegExp`. The sandbox does the same.
+- **Views, checked on a watch**: each time a view loads, its `onLoad` runs as a new function, and the view's
+  other scripts see its variables; main.js and other views do not. `unload('_cm')` opens the template
+  `getUserInterface` then returns, without the old view's `onDeactivate`. The sandbox does the same, but
+  opens the new view at once (the watch, about a second later), and `this` in `onActivate` is `undefined`
+  (on the watch, a number).
 - **Measured here, not on the watch**: bytes the app holds, peaks, the largest block. These are Duktape's
   requested sizes; the watch's allocator adds its own overhead per block, which is not known.
 - **Not known**: how much heap an app gets (the watch shares it with the firmware's own scripts and other

@@ -257,13 +257,64 @@ describe('views', () => {
     app.dispose();
   });
 
-  it('view memory counts: globals from onLoad stay after the view closes', async () => {
+  it('runs onLoad as a strict function per load, whose scope the other view scripts share', async () => {
+    const xml =
+      "<uiView><onLoad>trace('load', typeof this, typeof arguments, typeof n);var n = 1;" +
+      'var show = function (x) { return x + n; };</onLoad>' +
+      "<onActivate>n++;trace('activate', n)</onActivate>" +
+      '<eval><input>/A</input><outputFormat>script x =&gt; show(x)</outputFormat></eval>' +
+      "<userInput><pushButton><name>up</name><onClick>trace('up', n)</onClick></pushButton></userInput></uiView>";
+    const app = await App.load(
+      pkg(['evaluate'], 'return function(){trace("main", typeof n, typeof show)}', {}, { 't.xml': xml }),
+      { resources: { '/A': 10 } },
+    );
+    app.openView('t');
+    app.pressButton('up');
+    assert.equal(app.ui.formats[0]!.value, 12);
+    app.call('evaluate');
+    app.openView('t');
+    assert.deepEqual(traces(app), [
+      't.xml onLoad: load undefined object undefined',
+      't.xml onActivate: activate 2',
+      't.xml up onClick: up 2',
+      'evaluate: main undefined undefined',
+      't.xml onLoad: load undefined object undefined',
+      't.xml onActivate: activate 2',
+    ]);
+    app.dispose();
+  });
+
+  it("frees what onLoad made when the view's scripts are gone", async () => {
     const xml = '<uiView><onLoad>var big=new Array(301).join("xx");</onLoad></uiView>';
     const app = await App.load(pkg([], 'return function(){}', {}, { 't.xml': xml }));
     const before = app.checkpoint('before').live;
     app.openView('t');
     app.closeView();
-    assert.ok(app.checkpoint('after').live - before > 500);
+    assert.ok(app.checkpoint('after').live - before < 100);
+    app.dispose();
+  });
+
+  it("unload('_cm') opens the template getUserInterface names, without the old view's onDeactivate", async () => {
+    const view = (name: string) =>
+      `<uiView><onLoad>trace('load ${name}')</onLoad><onDeactivate>trace('deactivate ${name}')</onDeactivate></uiView>`;
+    const app = await App.load(
+      pkg(
+        ['evaluate', 'getUserInterface'],
+        "var t='t';return function(_e){if(_e==1){t='u';unload('_cm');unload('_cm');unload('x')}" +
+          "if(_e==4096){trace('ui',t);return {template:t}}}",
+        {},
+        { 't.xml': view('t'), 'u.xml': view('u') },
+      ),
+    );
+    app.call('evaluate'); // no view open: nothing to reload
+    app.openView('t');
+    app.call('evaluate');
+    assert.equal(app.openTemplate, 'u.xml');
+    assert.deepEqual(traces(app), ['t.xml onLoad: load t', 'getUserInterface: ui u', 'u.xml onLoad: load u']);
+    assert.deepEqual(
+      app.log.filter((e) => e.kind === 'unimplemented').map((e) => e.text),
+      ['unload("x")', 'unload("x")'],
+    );
     app.dispose();
   });
 });

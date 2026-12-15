@@ -85,9 +85,12 @@ function begin(app: App, options: ScenarioOptions) {
   call('onLoad');
   app.checkpoint('onLoad');
   call('onExerciseStart');
-  const userInterface = call('getUserInterface');
-  const template = templateName(userInterface);
-  if (template !== undefined && app.package.files.has(`${template}.xml`)) app.openView(template);
+  let userInterface: JsValue = undefined;
+  try {
+    userInterface = app.openUserInterface();
+  } catch {
+    // counted from the callback statistics
+  }
   const view = app.openTemplate;
   app.checkpoint('view');
 
@@ -116,15 +119,6 @@ function begin(app: App, options: ScenarioOptions) {
       return { userInterface, view, summary, errors: countErrors(app) - errorsBefore, growthPerTick };
     },
   };
-}
-
-/** The template name in getUserInterface's result: `{ template: 't' }`. */
-function templateName(ui: JsValue): string | undefined {
-  if (ui && typeof ui === 'object' && !Array.isArray(ui) && !(ui instanceof Uint8Array) && 'template' in ui) {
-    const t = (ui as Record<string, JsValue>).template;
-    if (typeof t === 'string') return t;
-  }
-  return undefined;
 }
 
 function countErrors(app: App): number {

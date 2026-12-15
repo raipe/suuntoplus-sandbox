@@ -73,7 +73,8 @@ describe('breakdown', () => {
         {
           't.xml':
             '<uiView><onLoad>var viewText = "x"; for (var i = 0; i &lt; 9; i++) viewText += viewText; ' +
-            'var draw = function () { return viewText.length; };</onLoad></uiView>',
+            'var draw = function () { return viewText.length; };</onLoad>' +
+            '<onDeactivate>draw();</onDeactivate></uiView>',
         },
       ),
       { breakdown: true },
@@ -85,7 +86,8 @@ describe('breakdown', () => {
     assert.equal(b.total, cp.live);
     assert.deepEqual(cp.breakdown?.kinds, b.kinds);
     assert.equal(Object.values(b.kinds).reduce((s, k) => s + k.bytes, 0), b.total);
-    assert.equal(b.kinds.object?.count, 22); // 20 {n}, and the prototype objects of the dispatcher and draw
+    // 20 {n}, and the prototype objects of the dispatcher, draw and onDeactivate
+    assert.equal(b.kinds.object?.count, 23);
     assert.ok((b.kinds.string?.bytes ?? 0) > 512); // viewText
     assert.deepEqual(b.bySource.map((s) => s.source).sort(), ['main.js', 't.xml onLoad']);
     assert.equal(b.largest.length, 5);

@@ -16,11 +16,14 @@
 // it within a second (timers and BLE only).
 //
 // Views: openView(template) runs the template's scripts in the app's heap, without rendering: uiView
-// onLoad and onActivate (global code), canvas build functions (with a drawing context that records the
-// drawing), and outputFormat scripts (again on each tick). Button handlers run with pressButton().
+// onLoad, then onActivate, canvas build functions (with a drawing context that records the drawing), and
+// outputFormat scripts (again on each tick). Button handlers run with pressButton(). As on the watch, each
+// load of a view runs onLoad as a new strict function, and the view's other scripts are functions in its
+// scope: they see onLoad's variables, which are not globals and do not outlive the view.
 // app.ui records what the view asks its display to show (format results, setText/setStyle, navigation,
 // drawings).
-// closeView() runs onDeactivate and drops the subscriptions the view's scripts made.
+// closeView() runs onDeactivate and drops the subscriptions the view's scripts made. unload('_cm') replaces
+// the view with the one getUserInterface then names, without the old view's onDeactivate.
 //
 // Assumptions: inputs and outputs start as 0 until their resource has a value; the `_` array keeps its
 // identity across calls; a new subscription gets the current value once, then every change;
@@ -40,6 +43,7 @@ import {
   templateScripts,
   type TemplateEval,
   type TemplateGraph,
+  type ScriptKind,
   type TemplateScript,
 } from './template.ts';
 import { GRAPH_WINDOW, graphRange, gridLabels, unsupportedGraphInput, type GraphData } from './graph.ts';
@@ -144,13 +148,27 @@ const OUTPUT_PREFIX = '/Zapp/0/Output/';
 const MAX_TASKS_PER_FLUSH = 10000;
 export const TICK_MS = 1000;
 
+/** The template name in getUserInterface's result: `{ template: 't' }`. */
+function templateName(ui: JsValue): string | undefined {
+  if (ui && typeof ui === 'object' && !Array.isArray(ui) && !(ui instanceof Uint8Array) && 'template' in ui) {
+    const t = (ui as Record<string, JsValue>).template;
+    if (typeof t === 'string') return t;
+  }
+  return undefined;
+}
+
+/** The parameter through which a view's function hands out the functions it creates. */
+const VIEW_SLOTS = '__view';
+
 type Task =
   | { kind: 'callback'; callback: CallbackName; eventId?: number }
-  | { kind: 'script'; label: string; fn: JsRef; args: JsValue[]; release: boolean };
+  | { kind: 'script'; label: string; fn: JsRef; args: JsValue[]; release: boolean }
+  | { kind: 'reloadView' };
 
 interface View {
   file: string;
-  scripts: TemplateScript[];
+  /** onActivate, onDeactivate and button scripts, compiled as functions in the view's scope. */
+  handlers: { kind: ScriptKind; detail?: string; fn: JsRef }[];
   /** Canvas build functions in document order; fn is absent if it did not compile. */
   builds: { fn?: JsRef; id?: string }[];
   /** Eval elements in document order, with the compiled function of an outputFormat script. */
@@ -309,6 +327,7 @@ export class App {
         clearTimer: (id) => app!.clearTimer(id),
         defer: (label, fn, args) => app!.enqueue({ kind: 'script', label, fn, args, release: true }),
         control: (target, command) => app!.control(target, command),
+        unload: (view) => app!.unload(view),
         get ble() {
           return app!.appConn;
         },
@@ -401,9 +420,7 @@ export class App {
   call(callback: CallbackName, eventId?: number): JsValue {
     if (!this.has(callback)) return undefined;
     try {
-      return this.runScript(callback, () =>
-        this.engine.call(this.dispatcher!, [CALLBACKS[callback], this.io, eventId]),
-      );
+      return this.runCallback(callback, eventId);
     } finally {
       this.afterScript();
     }
@@ -463,7 +480,7 @@ export class App {
     const xml = new TextDecoder().decode(bytes);
     const view: View = {
       file,
-      scripts: templateScripts(xml),
+      handlers: [],
       builds: [],
       evals: templateEvals(xml),
       graphs: templateGraphs(xml),
@@ -471,43 +488,40 @@ export class App {
     };
     this.view = view;
     this.ui.clear();
-    for (const kind of ['onLoad', 'onActivate'] as const) {
-      for (const s of view.scripts) if (s.kind === kind) this.runViewProgram(`${file} ${kind}`, s.source);
-    }
-    const compile = (label: string, source: string): JsRef | undefined => {
-      const fn = this.guarded(label, () =>
-        this.engine.evaluate(arrowToFunction(source), { kind: 'expression', name: label, asRef: true }),
-      );
-      return fn instanceof JsRef ? fn : undefined;
-    };
-    for (const s of view.scripts) {
-      if (s.kind === 'build') view.builds.push({ fn: compile(`${file} build`, s.source), id: s.id });
-    }
-    for (const e of view.evals) if (e.script !== undefined) e.fn = compile(`${file} outputFormat`, e.script);
+    this.loadView(view, templateScripts(xml));
+    this.runHandlers(view, 'onActivate', `${file} onActivate`);
     this.refreshCanvases();
     this.updateFormats();
     this.startGraphs();
   }
 
+  /**
+   * Calls getUserInterface and opens the template it names, or logs an error if the package has none by
+   * that name. Returns getUserInterface's result; undefined, and nothing opened, if main.js does not
+   * implement it. Errors in getUserInterface are logged and rethrown as JsError.
+   */
+  openUserInterface(): JsValue {
+    if (!this.has('getUserInterface')) return undefined;
+    const result = this.call('getUserInterface');
+    const template = templateName(result);
+    if (template !== undefined && this.package.files.has(`${template}.xml`)) this.openView(template);
+    else this.addLog('error', `getUserInterface: no template ${describe(result)} in the package`);
+    return result;
+  }
+
   /** Runs a button handler of the open view, such as ("up", "onClick"). Returns false if there is none. */
   pressButton(button: string, event = 'onClick'): boolean {
-    const scripts = this.view?.scripts.filter((s) => s.kind === 'button' && s.detail === `${button} ${event}`) ?? [];
-    for (const s of scripts) this.runViewProgram(`${this.view!.file} ${button} ${event}`, s.source);
-    return scripts.length > 0;
+    const view = this.view;
+    const detail = `${button} ${event}`;
+    return view ? this.runHandlers(view, 'button', `${view.file} ${detail}`, detail) > 0 : false;
   }
 
   /** Closes the open view: runs onDeactivate, drops the view's subscriptions and compiled scripts. */
   closeView(): void {
     const view = this.view;
     if (!view) return;
-    for (const s of view.scripts) {
-      if (s.kind === 'onDeactivate') this.runViewProgram(`${view.file} onDeactivate`, s.source);
-    }
-    this.view = undefined;
-    this.ui.clear();
-    for (const token of view.subscriptions) this.unsubscribe(token);
-    for (const b of view.builds) b.fn?.release();
-    for (const e of view.evals) e.fn?.release();
+    this.runHandlers(view, 'onDeactivate', `${view.file} onDeactivate`);
+    this.dropView();
   }
 
   setInput(name: string, value: JsValue): void {
@@ -658,6 +672,23 @@ export class App {
     t.fn.release();
   }
 
+  /** unload('_cm'): after the current script, the view is reloaded (see reloadView). */
+  private unload(view: string): boolean {
+    if (view !== '_cm') return false;
+    if (this.view && !this.queue.some((t) => t.kind === 'reloadView')) this.enqueue({ kind: 'reloadView' });
+    return true;
+  }
+
+  /**
+   * Replaces the open view, as the watch does after unload('_cm'): drops it without running its
+   * onDeactivate, calls getUserInterface and opens the template it names.
+   */
+  private reloadView(): void {
+    if (!this.view) return;
+    this.dropView();
+    this.openUserInterface();
+  }
+
   private control(target: string, command: string): boolean {
     if (command !== 'REFRESH') return false;
     this.refreshCanvases(target);
@@ -666,10 +697,95 @@ export class App {
 
   // ---- views ----
 
-  /** Runs template program code in the global scope. */
-  private runViewProgram(label: string, source: string): void {
-    // The trailing statement makes the completion value undefined, so nothing is converted back.
-    this.guarded(label, () => this.engine.evaluate(`${source}\n;void 0;`, { kind: 'program', name: label }));
+  /** Forgets the open view without running onDeactivate. */
+  private dropView(): void {
+    const view = this.view;
+    if (!view) return;
+    this.view = undefined;
+    this.ui.clear();
+    for (const token of view.subscriptions) this.unsubscribe(token);
+    for (const h of view.handlers) h.fn.release();
+    for (const b of view.builds) b.fn?.release();
+    for (const e of view.evals) e.fn?.release();
+  }
+
+  /** Calls the view's handlers of `kind` (and `detail`, if given) under `label`; returns how many. */
+  private runHandlers(view: View, kind: ScriptKind, label: string, detail?: string): number {
+    const handlers = view.handlers.filter((h) => h.kind === kind && (detail === undefined || h.detail === detail));
+    for (const h of handlers) this.guarded(label, () => this.engine.call(h.fn));
+    return handlers.length;
+  }
+
+  /** Compiles `source`, an expression, as strict code. */
+  private compileStrict(label: string, source: string): JsRef {
+    return this.engine.evaluate(source, { kind: 'expression', name: label, asRef: true, strict: true }) as JsRef;
+  }
+
+  /**
+   * Compiles the view's scripts into one strict function and calls it: its body is the onLoad code, and
+   * before that code runs it creates the view's other scripts as functions, which so share onLoad's scope.
+   * A script that does not compile is logged under its own label and left out.
+   */
+  private loadView(view: View, scripts: TemplateScript[]): void {
+    const file = view.file;
+    let pieces: { label: string; source: string; keep: (fn: JsRef) => void }[] = [];
+    const body = (source: string) => `(function () {\n${source}\n})`;
+    const addArrow = (label: string, source: string, keep: (fn: JsRef) => void) => {
+      try {
+        pieces.push({ label, source: arrowToFunction(source), keep });
+      } catch (e) {
+        this.scriptError(label, e);
+      }
+    };
+    for (const s of scripts) {
+      if (s.kind === 'onActivate' || s.kind === 'onDeactivate' || s.kind === 'button') {
+        const label = s.kind === 'button' ? `${file} ${s.detail}` : `${file} ${s.kind}`;
+        const keep = (fn: JsRef) => view.handlers.push({ kind: s.kind, detail: s.detail, fn });
+        pieces.push({ label, source: body(s.source), keep });
+      }
+      if (s.kind === 'build') {
+        const build: View['builds'][number] = { id: s.id };
+        view.builds.push(build);
+        addArrow(`${file} build`, s.source, (fn) => (build.fn = fn));
+      }
+    }
+    for (const e of view.evals) {
+      if (e.script !== undefined) addArrow(`${file} outputFormat`, e.script, (fn) => (e.fn = fn));
+    }
+    let onLoad = scripts.filter((s) => s.kind === 'onLoad').map((s) => s.source);
+    const label = `${file} onLoad`;
+    const compile = () =>
+      this.compileStrict(
+        label,
+        `(function (${VIEW_SLOTS}) {\n${pieces.map((p, i) => `${VIEW_SLOTS}[${i}] = ${p.source};\n`).join('')}` +
+          `${onLoad.join('\n;\n')}\n})`,
+      );
+
+    let scope: JsValue;
+    try {
+      scope = compile();
+    } catch {
+      // Find the scripts that do not compile, log them, and compile the rest.
+      const compiles = (pieceLabel: string, source: string) =>
+        this.guarded(pieceLabel, () => {
+          this.compileStrict(pieceLabel, source).release();
+          return true;
+        }) === true;
+      pieces = pieces.filter((p) => compiles(p.label, p.source));
+      onLoad = onLoad.filter((source) => compiles(label, body(source)));
+      scope = this.guarded(label, compile);
+    }
+    if (!(scope instanceof JsRef)) return;
+    const slots = this.engine.evaluate('[]', { kind: 'expression', asRef: true }) as JsRef;
+    this.guarded(label, () => this.engine.call(scope, [slots]));
+    pieces.forEach((p, i) => {
+      const fn = this.engine.get(slots, i, { asRef: true });
+      if (fn instanceof JsRef) p.keep(fn);
+    });
+    // The view's functions keep its scope, and with it the slots array, alive: empty it.
+    this.engine.set(slots, 'length', 0);
+    slots.release();
+    scope.release();
   }
 
   /** Calls the build functions of the open view's canvases (those with id `#id`, if given). */
@@ -877,12 +993,10 @@ export class App {
         }
         const task = this.queue.shift()!;
         try {
-          if (task.kind === 'callback') {
-            if (this.has(task.callback)) {
-              this.runScript(task.callback, () =>
-                this.engine.call(this.dispatcher!, [CALLBACKS[task.callback], this.io, task.eventId]),
-              );
-            }
+          if (task.kind === 'reloadView') {
+            this.reloadView();
+          } else if (task.kind === 'callback') {
+            this.runCallback(task.callback, task.eventId);
           } else {
             this.runScript(task.label, () => this.engine.call(task.fn, task.args));
           }
@@ -898,11 +1012,16 @@ export class App {
     }
   }
 
-  /** Runs one piece of script with memory statistics under `label`. */
-  private runScript<T>(label: string, run: () => T): T {
-    this.absorbPeak();
-    const before = this.engine.stats();
-    const stats = (this.callbackStats[label] ??= {
+  /** Runs a main.js callback, if main.js implements it, under its name; returns undefined if not. */
+  private runCallback(callback: CallbackName, eventId?: number): JsValue {
+    if (!this.has(callback)) return undefined;
+    return this.runScript(callback, () =>
+      this.engine.call(this.dispatcher!, [CALLBACKS[callback], this.io, eventId]),
+    );
+  }
+
+  private statsFor(label: string): CallbackStats {
+    return (this.callbackStats[label] ??= {
       calls: 0,
       errors: 0,
       maxPeak: 0,
@@ -910,6 +1029,19 @@ export class App {
       maxLargestEngineRequest: 0,
       maxAllocations: 0,
     });
+  }
+
+  /** Logs and counts an error of the script under `label`. */
+  private scriptError(label: string, e: unknown): void {
+    this.statsFor(label).errors++;
+    this.log.push({ kind: 'error', text: e instanceof Error ? e.message : String(e), callback: label });
+  }
+
+  /** Runs one piece of script with memory statistics under `label`. */
+  private runScript<T>(label: string, run: () => T): T {
+    this.absorbPeak();
+    const before = this.engine.stats();
+    const stats = this.statsFor(label);
     stats.calls++;
     const outer = this.running;
     this.running = label;
@@ -917,8 +1049,7 @@ export class App {
     try {
       return run();
     } catch (e) {
-      stats.errors++;
-      this.addLog('error', e instanceof Error ? e.message : String(e));
+      this.scriptError(label, e);
       throw e;
     } finally {
       this.depth--;

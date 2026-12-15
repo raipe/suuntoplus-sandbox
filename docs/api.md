@@ -11,7 +11,8 @@ const app = await App.load('app.fea', {
 });
 app.call('onLoad');
 app.call('onExerciseStart');
-app.openView('t');           // template scripts: onLoad, onActivate, canvas builds, outputFormat scripts
+app.openUserInterface();     // getUserInterface, then its template's scripts: onLoad, onActivate, canvas
+                             // builds, outputFormat scripts
 for (let t = 0; t < 60; t++) app.tick(); // one second: resources, evaluate, timers, subscriptions
 app.pressButton('up');       // the view's onClick handler
 app.resources.set('/Activity/Current/Speed', 4.1);
@@ -32,6 +33,10 @@ app.dispose();
   value. `exerciseResources()` gives values for common resources: a steady run.
   `setInput`/`getInput`/`getOutput`/`outputs()` use manifest names. `app.storage` is the localStorage.
 - `openView(template)`, `pressButton(name, event?)`, `closeView()` run template scripts without rendering.
+  `openUserInterface()` calls `getUserInterface` and opens the template it names (an error is logged if the
+  package has none by that name), and returns its result.
+  Each load of a view runs its `onLoad` as a new strict function whose variables the view's other scripts
+  share. `unload('_cm')` in a script opens the template that `getUserInterface` then returns.
   `app.ui` records what the view asks its display to show, without drawing it: `formats` (what each eval
   shows, in document order: an `outputFormat` script's result, or the input's value and its formatted
   text), `texts` and `styles` (from `setText` and `setStyle`, by target), `takeCommands()` (`navigate`,

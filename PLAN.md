@@ -125,7 +125,7 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
      not in the heap. The request sizes above match 2.7.0's anyway.
    - **main.js and template scripts are strict code**: `this` in a plain call is `undefined`, assigning an
      undeclared variable throws a ReferenceError, `arguments.callee` throws a TypeError. The sandbox now
-     compiles main.js as strict code; template scripts still run as sloppy global code (see below).
+     compiles both as strict code.
    - **No `JSON`, `RegExp` or `Date`**, in main.js and in templates (`Date` checked in templates only;
      the build tool rejects it in main.js). Present: Math, Function, eval, TextEncoder, TextDecoder,
      ArrayBuffer, DataView, Float64Array, Uint8ClampedArray. Missing: Proxy, Reflect, Symbol, Promise, Map,
@@ -144,10 +144,10 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
      `undefined` and `arguments` an object. Its `var`s are visible to that load's `onActivate`,
      `onDeactivate` and `outputFormat` scripts (which can call functions defined in `onLoad`), but not to
      main.js, to the other template, or to the same template loaded again (each load starts from nothing).
-     In `onActivate`, `this` is a number. The sandbox runs these scripts as sloppy global code instead.
+     In `onActivate`, `this` is a number. The sandbox now does the same, except `this` (see Decisions).
    - **`unload('_cm')` switches the view** about a second later: `getUserInterface` is called again and the
-     returned template loaded and activated. The old view's `onDeactivate` is not called. The sandbox does
-     not switch.
+     returned template loaded and activated. The old view's `onDeactivate` is not called. The sandbox now
+     does the same, right after the script that called `unload`.
    - An `outputFormat` script runs twice right after its view activates, then once a second.
    - The firmware's global `gc` is a script function of 2 parameters (`function () { [ecmascript code] }`),
      not a native one, so it is probably the UI's own helper, not a garbage collector. Not called.
@@ -196,6 +196,15 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
   (`DUK_USE_CALLSTACK_LIMIT`). On the watch it is the 4,096 B block limit on 2.1.1's call stack array; 2.7.0
   allocates each call separately, so the limit stands in for it. The error is a `RangeError` instead of the
   watch's `Error`.
+- **Template scope** (2026-12-15): each view load compiles its scripts into one strict function: the other
+  scripts (onActivate, onDeactivate, buttons, canvas builds, outputFormat) are created first, as functions,
+  then the onLoad code runs, so they share its scope even if it throws. How the firmware does it is not
+  known; this gives the measured visibility. A script that does not compile is found by compiling each
+  alone, then left out. `this` in onActivate is `undefined` (a number on the watch; what it is is not
+  known). `unload('_cm')` reloads the view after the current script, not a second later. Side effect: the
+  view's scripts are now compiled functions held while it is open (before, programs compiled when they ran)
+  and onLoad's scope lives as long as they do, so an open view holds more: 1-2 KB in the apps tried. How
+  the watch holds them is not known.
 - **Real BLE devices: record, then replay** (2026-12-07): a device app runs against a real device once, in real
   time, and the session is recorded; replaying it on the simulated clock gives repeatable tests and memory runs
   on real data without hardware. Chosen over a recorder without the app, which records only devices that stream
@@ -259,7 +268,8 @@ Pointer compression took 4-11% off these (App A 27,345 → 26,181 at tick 60, Ap
 App B 2,892 → 2,684).
 
 - **Template scripts can dominate.** App A's uiView onLoad (8 KB of source: star data and drawing code)
-  holds about 23 KB, six times main.js. Globals from onLoad stay after the view closes (there is no onUnload).
+  holds about 23 KB, six times main.js. (Then its variables were globals and stayed after the view closed;
+  since 2026-12-15 they go with the view.)
 
 Breakdown (milestone 4), lowmem, with the view open:
 
