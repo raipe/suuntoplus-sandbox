@@ -199,15 +199,18 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
 
 ## Measurements so far
 
+Measured with three real apps that are not in this repo: A has a large template script and an ext file, B is
+small, C has a large main.js.
+
 From the prototype (2026-12-05) and the engine tests: bytes kept after GC, wasm32 vs the same config built
 natively for 64-bit. Measured before pointer compression; lowmem's baseline is now 22,960.
 
 | Script | wasm lowmem | native 64-bit lowmem | ratio |
 |---|---|---|---|
 | Engine baseline | 24,623 | 38,449 | |
-| sky-map `main.js` (source form) | 4,810 | 6,870 | 0.70 |
-| cgm `main.js` (source form) | 538 | 842 | 0.64 |
-| GlucoseTrace `main.js` (source form) | 10,848 | 14,864 | 0.73 |
+| App A `main.js` (source form) | 4,810 | 6,870 | 0.70 |
+| App B `main.js` (source form) | 538 | 842 | 0.64 |
+| App C `main.js` (source form) | 10,848 | 14,864 | 0.73 |
 
 - `Uint8Array(4000)` cost 4,068 B in lowmem then, the same as sp-mem's estimate; with pointer compression
   it is 4,052. On a Race S, seven fit and the eighth did not (matram, forum 15279), which is consistent with
@@ -219,40 +222,40 @@ compression. Bytes above the baseline.
 
 | App | main.js | loaded | steady | highest peak |
 |---|---|---|---|---|
-| sky-map | 1,490 B | 3,973 | 4,365 | 13,410 (first evaluate: evalFile of the ephemeris) |
-| cgm | 837 B | 2,455 | 2,455 | 7,393 (evaluate; garbage piles up between ticks) |
-| GlucoseTrace | 4,131 B | 12,931 | 13,137 | 19,746 (onLoad) |
+| App A | 1,490 B | 3,973 | 4,365 | 13,410 (first evaluate: evalFile of the ephemeris) |
+| App B | 837 B | 2,455 | 2,455 | 7,393 (evaluate; garbage piles up between ticks) |
+| App C | 4,131 B | 12,931 | 13,137 | 19,746 (onLoad) |
 
 With the template's scripts run (milestone 3), default scenario, 60 ticks, lowmem with pointer
 compression, 2026-12-06:
 
 | App | loaded | view open | tick 60 | after closing the view | highest peak |
 |---|---|---|---|---|---|
-| sky-map | 3,745 | 26,011 | 26,181 | 24,326 | 34,592 (evaluate) |
-| cgm | 2,291 | 2,684 | 2,684 | 2,684 | 7,014 (evaluate) |
-| GlucoseTrace | 12,399 | 19,196 | 19,196 | 19,056 | 21,886 (evaluate) |
+| App A | 3,745 | 26,011 | 26,181 | 24,326 | 34,592 (evaluate) |
+| App B | 2,291 | 2,684 | 2,684 | 2,684 | 7,014 (evaluate) |
+| App C | 12,399 | 19,196 | 19,196 | 19,056 | 21,886 (evaluate) |
 
-Pointer compression took 4-11% off these (sky-map 27,345 → 26,181 at tick 60, GlucoseTrace 20,100 → 19,196,
-cgm 2,892 → 2,684).
+Pointer compression took 4-11% off these (App A 27,345 → 26,181 at tick 60, App C 20,100 → 19,196,
+App B 2,892 → 2,684).
 
-- **Template scripts can dominate.** sky-map's uiView onLoad (8 KB of source: star data and drawing code)
+- **Template scripts can dominate.** App A's uiView onLoad (8 KB of source: star data and drawing code)
   holds about 23 KB, six times main.js. Globals from onLoad stay after the view closes (there is no onUnload).
 
 Breakdown (milestone 4), lowmem, with the view open:
 
 | App | total | function code | function instances | strings | objects + arrays | buffers | functions by source |
 |---|---|---|---|---|---|---|---|
-| sky-map | 26,181 | 13,844 | 1,164 | 2,339 | 3,548 | 4,170 | t.xml onLoad 11,700, main.js 2,892 |
-| GlucoseTrace | 19,196 | 12,972 | 1,124 | 2,452 | 1,528 | 464 | main.js 9,600, q.xml onLoad 4,392 |
+| App A | 26,181 | 13,844 | 1,164 | 2,339 | 3,548 | 4,170 | t.xml onLoad 11,700, main.js 2,892 |
+| App C | 19,196 | 12,972 | 1,124 | 2,452 | 1,528 | 464 | main.js 9,600, q.xml onLoad 4,392 |
 
-- **Compiled code is the largest part**: half of sky-map's memory, two thirds of GlucoseTrace's. Bytecode is
+- **Compiled code is the largest part**: half of App A's memory, two thirds of App C's. Bytecode is
   4 bytes per instruction, plus constants; it stays as long as the function can be called. Code that runs once (setup,
   tables built at load) costs its full size for the whole exercise unless it lives in an ext file.
 - **Each function value also costs**: an instance (64 B for a one-argument function in lowmem), and, for
   functions used as values, a `prototype` object (36 B).
 
 Findings to follow up:
-- **GC timing matters.** The cgm app holds 2.7 KB, but evaluate's peak climbs to 7.0 KB because garbage from
+- **GC timing matters.** App B holds 2.7 KB, but evaluate's peak climbs to 7.0 KB because garbage from
   each tick waits for Duktape's voluntary GC; with a GC after every callback it stays at 4.1 KB. Whether the
   firmware runs one is unknown (milestone 5).
 - **Array.prototype.join grows the value stack.** `new Array(2001).join('x')` left ~16 KB held after the call:
