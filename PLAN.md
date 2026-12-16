@@ -154,35 +154,37 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
      not a native one, so it is probably the UI's own helper, not a garbage collector. Not called.
    Probed on 2026-12-16 with `calibration/stack-probe` on a Vertical:
    - **No regular expressions.** A regular expression literal does not compile (`SyntaxError: 5`), in
-     main.js and in a template script alike. A main.js with one would not load. They work in the sandbox.
+     main.js and in a template script alike. A main.js with one would not load. The sandbox now
+     refuses them too (see Decisions).
    - **The value stack is 2.1.1's**: 8 B per entry (packed values, as in lowmem), grown in steps of 128
      entries (1,024 B), with 64 entries kept spare on function entry. Every refused request was a multiple
      of 1,024 B (5,120, 6,144, 9,216, 17,408), and 100 more elements asked 1,024 B more. So the value stack
      can hold at most 512 entries (4,096 B): `new Array(n + 1).join('x')` works up to n = 400 (sandbox
-     432) and `Math.max.apply` passes at most 343 arguments (sandbox 377). The 32 more in the sandbox are
-     2.7.0's smaller spare (32 entries). The sandbox's lowmem grows the value stack to exactly what it
-     needs, so it counts up to 1 KB less for it than the watch holds, and it refuses requests the watch
-     makes in other sizes (sandbox 4,720 B and 5,520 B for the requests above). The `join` finding below
+     432) and `Math.max.apply` passes at most 343 arguments (sandbox 377). The 32 more in the sandbox were
+     2.7.0's smaller spare (32 entries), and its lowmem grew the value stack to exactly what it needed, so it
+     counted up to 1 KB less for it than the watch holds. lowmem now sizes it as 2.1.1 does (see Decisions):
+     join 399, apply 345, and refused requests of the same sizes as the watch's. The `join` finding below
      holds on the watch.
    - **`this` in `onActivate` and `onDeactivate` is the number 980001**, the number in the firmware's
-     `elem[980001]._onLoad()` warning, so probably the view's element id.
+     `elem[980001]._onLoad()` warning, so probably the view's element id. The sandbox now does the same.
 
-   Where apps A, B and C (see Measurements) run out of memory in the sandbox (2026-12-16): lowmem, default
+   Where apps A, B and C (see Measurements) run out of memory in the sandbox (2026-12-16, re-run on
+   2026-12-17 with the 2.1.1 value stack): lowmem, default
    scenario with `--exercise-resources`, `--memory-limit` (bytes above the baseline) in 32 B steps. A run
    counts as ok without callback errors and with the same outputs as a run without a limit (B fails
    silently: no error, its outputs stay `undefined`).
 
    | App | fails below | ok, then fails again | ok from | peak without a limit |
    |---|---|---|---|---|
-   | A | 34,560 | 34,560-35,104; fails 35,136-35,456 | 35,488 | 35,488 |
-   | B | 5,552 | | 5,552 | 5,693 |
-   | C | 22,784 | 22,784-22,976; fails 23,008-23,040 | 23,072 | 23,696 |
+   | A | 34,248 | 34,248-34,792; fails 34,824-35,144 | 35,176 | 35,176 |
+   | B | 5,536 | | 5,536 | 5,661 |
+   | C | 22,728 | 22,728-22,888; fails 22,920 | 22,952 | 22,972 |
 
    - **GC timing does not change where an app fails.** `--gc-after-callbacks` gave the same results: a failed
      allocation first runs an emergency GC, which frees what a GC after each callback would have. It changes
      the peaks reported, not the memory an app needs. Fragmentation could change this; the sandbox has none.
    - **Failure is not monotonic in the limit.** A lower limit makes the emergency GC run earlier, and an
-     emergency GC also compacts objects: in A, 348 B less was live after the first tick. So an app can run
+     emergency GC also compacts objects: in A, 348 B less was live after the first tick (first run). So an app can run
      in a heap slightly smaller than one where it fails. The "ok from" column is what an app needs.
    - A refused allocation is not yet a failure: the emergency GC often frees enough. The CLI counts every
      refusal (exit code 1), so it reports a failure where the app ran.
@@ -233,12 +235,21 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
   (`DUK_USE_CALLSTACK_LIMIT`). On the watch it is the 4,096 B block limit on 2.1.1's call stack array; 2.7.0
   allocates each call separately, so the limit stands in for it. The error is a `RangeError` instead of the
   watch's `Error`.
+- **Duktape patches** (2026-12-17): the build edits Duktape 2.7.0's source where no config option gives
+  the watch's behaviour (`scripts/build-wasm.mjs`), and fails if an edit no longer applies. Both variants:
+  a regular expression literal is a syntax error (turning off `DUK_USE_REGEXP_SUPPORT` would need
+  Duktape's configure.py to drop the RegExp built-ins). lowmem: the value stack as 2.1.1 sizes it, 128
+  entries to start with, 64 spare on function entry, every resize rounded up past a multiple of 128. Not
+  copied: 2.1.1 also shrinks the value stack when a function returns with 256 or more entries unused,
+  2.7.0 only in a mark-and-sweep, so after a deep call the sandbox may hold up to a few KB the watch has
+  already given back. Memory above the baseline dropped by up to ~300 B (the baseline's value stack grew
+  from 96 to 128 entries).
 - **Template scope** (2026-12-15): each view load compiles its scripts into one strict function: the other
   scripts (onActivate, onDeactivate, buttons, canvas builds, outputFormat) are created first, as functions,
   then the onLoad code runs, so they share its scope even if it throws. How the firmware does it is not
   known; this gives the measured visibility. A script that does not compile is found by compiling each
-  alone, then left out. `this` in onActivate is `undefined` (980001 on the watch, measured
-  2026-12-16). `unload('_cm')` reloads the view after the current script, not a second later. Side effect: the
+  alone, then left out. `this` in onActivate and onDeactivate is 980001, as measured on the
+  watch (2026-12-16); in button handlers it is `undefined` (not measured). `unload('_cm')` reloads the view after the current script, not a second later. Side effect: the
   view's scripts are now compiled functions held while it is open (before, programs compiled when they ran)
   and onLoad's scope lives as long as they do, so an open view holds more: 1-2 KB in the apps tried. How
   the watch holds them is not known.

@@ -37,7 +37,8 @@ export interface EvaluateOptions {
 }
 
 export interface CallOptions {
-  thisArg?: JsRef;
+  /** The function's `this`; undefined if not given. */
+  thisArg?: JsValue;
   asRef?: boolean;
 }
 
@@ -156,7 +157,7 @@ interface EngineModule {
   _engine_init(limit: number, blockLimit: number): number;
   _engine_destroy(): void;
   _engine_eval(src: number, len: number, name: number, kind: number, flags: number): number;
-  _engine_call(fn: number, self: number, args: number, len: number, flags: number): number;
+  _engine_call(fn: number, args: number, len: number, flags: number): number;
   _engine_get(target: number, key: number, keyLen: number, flags: number): number;
   _engine_set(target: number, key: number, keyLen: number, value: number, valueLen: number): number;
   _engine_define_function(target: number, name: number, id: number): number;
@@ -239,14 +240,13 @@ export class Engine {
   call(fn: JsRef, args: JsValue[] = [], options: CallOptions = {}): JsValue {
     this.check();
     this.own(fn);
-    if (options.thisArg) this.own(options.thisArg);
     const w = this.writer();
+    w.value(options.thisArg);
     w.u32(args.length);
     for (const a of args) w.value(a);
     const ptr = this.copyIn(w.bytes());
     try {
-      const self = options.thisArg ? options.thisArg.id : -1;
-      return this.result(this.m._engine_call(fn.id, self, ptr, w.length, options.asRef ? AS_REF : 0));
+      return this.result(this.m._engine_call(fn.id, ptr, w.length, options.asRef ? AS_REF : 0));
     } finally {
       this.m._free(ptr);
     }

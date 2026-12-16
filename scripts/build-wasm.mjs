@@ -22,20 +22,55 @@ function findEmcc() {
   return existsSync(local) ? local : 'emcc';
 }
 
-/** Variant name -> text spliced into duk_config.h at its override marker. */
+// No regular expression literals, as on the watch: the compiler treats one as a syntax error. Turning
+// off DUK_USE_REGEXP_SUPPORT would do the same, but the prebuilt built-in tables need its functions.
+const REGEXP_PATCHES = [
+  ['\tcase DUK_TOK_REGEXP: {\n#if defined(DUK_USE_REGEXP_SUPPORT)', '\tcase DUK_TOK_REGEXP: {\n#if 0'],
+];
+
+// The value stack as Duktape 2.1.1 (the watch's) sizes it, which no config option gives: 128 entries to
+// start with, 64 kept spare on function entry (2.7.0: 32), and every resize rounded up past the next
+// multiple of 128 entries, as 2.1.1 computes it. 2.1.1 also shrinks it when a function returns with 256 or
+// more entries unused; 2.7.0 shrinks it only in a mark-and-sweep, so these patches leave that alone.
+const VALSTACK_PATCHES = [
+  ['#define DUK_VALSTACK_INITIAL_SIZE 96U', '#define DUK_VALSTACK_INITIAL_SIZE 128U'],
+  ['#define DUK_VALSTACK_INTERNAL_EXTRA 32U', '#define DUK_VALSTACK_INTERNAL_EXTRA 64U'],
+  [
+    '\tnew_size = min_size;\n#endif',
+    '\tnew_size = (min_size / 128U + 1U) * 128U;\n#endif',
+  ],
+  [
+    '\tDUK_UNREF(snug);\n\tshrink_bytes = reserve_bytes;',
+    '\tDUK_UNREF(snug);\n\tshrink_bytes = (reserve_bytes / sizeof(duk_tval) / 128U + 1U) * 128U * sizeof(duk_tval);',
+  ],
+];
+
+/** Variant name -> text spliced into duk_config.h at its override marker, and [old, new] edits of duktape.c. */
 const VARIANTS = {
-  lowmem: readFileSync(join(ROOT, 'native', 'config', 'lowmem.h'), 'utf8'),
-  default: '',
+  lowmem: {
+    overrides: readFileSync(join(ROOT, 'native', 'config', 'lowmem.h'), 'utf8'),
+    patches: [...REGEXP_PATCHES, ...VALSTACK_PATCHES],
+  },
+  default: { overrides: '', patches: REGEXP_PATCHES },
 };
 
-function writeConfig(dir, overrides) {
+/** Copies Duktape's `file` into `dir` with each [old, new] edit applied; throws unless each old text occurs once. */
+function copyPatched(file, dir, patches) {
+  let text = readFileSync(join(DUK, file), 'utf8');
+  for (const [from, to] of patches) {
+    const at = text.indexOf(from);
+    if (at < 0 || text.indexOf(from, at + 1) >= 0) throw new Error(`patch target not found once in ${file}: ${from}`);
+    text = text.slice(0, at) + to + text.slice(at + from.length);
+  }
+  writeFileSync(join(dir, file), text);
+}
+
+function writeConfig(dir, { overrides, patches }) {
   mkdirSync(dir, { recursive: true });
-  const cfg = readFileSync(join(DUK, 'duk_config.h'), 'utf8');
   const marker = '/* __OVERRIDE_DEFINES__ */';
-  if (!cfg.includes(marker)) throw new Error('override marker not found in duk_config.h');
-  writeFileSync(join(dir, 'duk_config.h'), cfg.replace(marker, () => marker + '\n' + overrides));
+  copyPatched('duk_config.h', dir, [[marker, marker + '\n' + overrides]]);
   copyFileSync(join(DUK, 'duktape.h'), join(dir, 'duktape.h'));
-  copyFileSync(join(DUK, 'duktape.c'), join(dir, 'duktape.c'));
+  copyPatched('duktape.c', dir, patches);
 }
 
 function run(cmd, args) {
@@ -58,9 +93,9 @@ if (version !== EMSCRIPTEN_VERSION) {
 }
 
 mkdirSync(OUT, { recursive: true });
-for (const [name, overrides] of Object.entries(VARIANTS)) {
+for (const [name, variant] of Object.entries(VARIANTS)) {
   const dir = join(CFG, name);
-  writeConfig(dir, overrides);
+  writeConfig(dir, variant);
   const t0 = Date.now();
   // Relative paths from the repo root: __FILE__ ends up in error messages of the default variant, and an
   // absolute path would make the output depend on where the repo is checked out.

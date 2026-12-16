@@ -101,6 +101,13 @@ for (const variant of ['lowmem', 'default'] as EngineVariant[]) {
         );
       });
 
+      it('rejects regular expression literals, as the watch does', () => {
+        assert.throws(
+          () => engine.evaluate("/a+/.test('aa')"),
+          (e: unknown) => e instanceof JsError && e.jsName === 'SyntaxError',
+        );
+      });
+
       it('throws runtime errors as JsError', () => {
         assert.throws(
           () => engine.evaluate('null.x'),
@@ -117,6 +124,16 @@ for (const variant of ['lowmem', 'default'] as EngineVariant[]) {
         assert.equal(engine.get(arr, 1), 20);
         assert.deepEqual(engine.evaluate('io'), [1, 20, 3]);
         arr.release();
+      });
+
+      it('calls a function with any value as this', () => {
+        const self = engine.evaluate("(function () { 'use strict'; return this; })", { asRef: true }) as JsRef;
+        assert.equal(engine.call(self), undefined);
+        assert.equal(engine.call(self, [], { thisArg: 980001 }), 980001);
+        const obj = engine.evaluate('({ k: 1 })', { asRef: true }) as JsRef;
+        assert.deepEqual(engine.call(self, [], { thisArg: obj }), { k: 1 });
+        obj.release();
+        self.release();
       });
 
       it('returns primitives by value even with asRef', () => {
@@ -315,6 +332,19 @@ describe('memory', () => {
       assert.match(String(stock.evaluate(source)), /^\d{3,} RangeError$/);
       stock.dispose();
     });
+  });
+
+  // Measured on a watch with calibration/stack-probe (2026-12-16): Duktape 2.1.1 grows the value stack
+  // in steps of 128 entries of 8 bytes.
+  it('grows the value stack in steps of 1,024 bytes in lowmem, as on the watch', async () => {
+    const engine = await Engine.create();
+    // Each join asks more than the one before, so the largest refused request is its request.
+    const refused = (n: number) => {
+      engine.evaluate(`try { new Array(${n + 1}).join('x'); } catch (e) {}`);
+      return engine.stats().largestOversize;
+    };
+    assert.deepEqual([refused(501), refused(601), refused(2000)], [5120, 6144, 17408]);
+    engine.dispose();
   });
 
   describe('block limit', () => {

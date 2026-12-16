@@ -160,6 +160,9 @@ function templateName(ui: JsValue): string | undefined {
 /** The parameter through which a view's function hands out the functions it creates. */
 const VIEW_SLOTS = '__view';
 
+/** `this` in onActivate and onDeactivate, as on the watch (it names the view's element in its warnings). */
+const VIEW_ELEMENT_ID = 980001;
+
 type Task =
   | { kind: 'callback'; callback: CallbackName; eventId?: number }
   | { kind: 'script'; label: string; fn: JsRef; args: JsValue[]; release: boolean }
@@ -489,7 +492,7 @@ export class App {
     this.view = view;
     this.ui.clear();
     this.loadView(view, templateScripts(xml));
-    this.runHandlers(view, 'onActivate', `${file} onActivate`);
+    this.runHandlers(view, 'onActivate', `${file} onActivate`, { thisArg: VIEW_ELEMENT_ID });
     this.refreshCanvases();
     this.updateFormats();
     this.updateFormats();
@@ -514,14 +517,14 @@ export class App {
   pressButton(button: string, event = 'onClick'): boolean {
     const view = this.view;
     const detail = `${button} ${event}`;
-    return view ? this.runHandlers(view, 'button', `${view.file} ${detail}`, detail) > 0 : false;
+    return view ? this.runHandlers(view, 'button', `${view.file} ${detail}`, { detail }) > 0 : false;
   }
 
   /** Closes the open view: runs onDeactivate, drops the view's subscriptions and compiled scripts. */
   closeView(): void {
     const view = this.view;
     if (!view) return;
-    this.runHandlers(view, 'onDeactivate', `${view.file} onDeactivate`);
+    this.runHandlers(view, 'onDeactivate', `${view.file} onDeactivate`, { thisArg: VIEW_ELEMENT_ID });
     this.dropView();
   }
 
@@ -710,10 +713,18 @@ export class App {
     for (const e of view.evals) e.fn?.release();
   }
 
-  /** Calls the view's handlers of `kind` (and `detail`, if given) under `label`; returns how many. */
-  private runHandlers(view: View, kind: ScriptKind, label: string, detail?: string): number {
+  /**
+   * Calls the view's handlers of `kind` (and `detail`, if given) under `label`, with `thisArg` as their
+   * `this`; returns how many.
+   */
+  private runHandlers(
+    view: View,
+    kind: ScriptKind,
+    label: string,
+    { detail, thisArg }: { detail?: string; thisArg?: JsValue } = {},
+  ): number {
     const handlers = view.handlers.filter((h) => h.kind === kind && (detail === undefined || h.detail === detail));
-    for (const h of handlers) this.guarded(label, () => this.engine.call(h.fn));
+    for (const h of handlers) this.guarded(label, () => this.engine.call(h.fn, [], { thisArg }));
     return handlers.length;
   }
 

@@ -601,7 +601,6 @@ typedef struct {
   int kind;
   /* call / get / set / define */
   uint32_t fn, target;
-  int self; /* reference id, or -1 for undefined */
   reader_t args, key, value;
   int id;
 } op_t;
@@ -744,14 +743,10 @@ static duk_ret_t op_eval(duk_context *c, void *udata) {
 static duk_ret_t op_call(duk_context *c, void *udata) {
   op_t *o = (op_t *) udata;
   ref_push(c, o->fn);
-  if (o->self >= 0) ref_push(c, (uint32_t) o->self);
-  else duk_push_undefined(c);
-  uint32_t n = 0;
-  if (o->args.p < o->args.end) {
-    n = rd_u32(c, &o->args);
-    duk_require_stack(c, (duk_idx_t) n);
-    for (uint32_t i = 0; i < n; i++) push_decoded(c, &o->args, 0);
-  }
+  push_decoded(c, &o->args, 0);
+  uint32_t n = rd_u32(c, &o->args);
+  duk_require_stack(c, (duk_idx_t) n);
+  for (uint32_t i = 0; i < n; i++) push_decoded(c, &o->args, 0);
   duk_call_method(c, (duk_idx_t) n);
   encode_result(c, o);
   return 0;
@@ -927,12 +922,11 @@ EXPORT uint8_t *engine_eval(const uint8_t *src, int len, const char *name, int k
   return run(op_eval, &o);
 }
 
-/* args: u32 count + encoded values (or len 0 for no arguments). self: reference id, or -1 for undefined. */
-EXPORT uint8_t *engine_call(uint32_t fn, int self, const uint8_t *args, int len, int flags) {
+/* args: the this value, then a u32 count and that many values. */
+EXPORT uint8_t *engine_call(uint32_t fn, const uint8_t *args, int len, int flags) {
   op_t o = {0};
   o.flags = flags;
   o.fn = fn;
-  o.self = self;
   o.args.p = args;
   o.args.end = args + len;
   return run(op_call, &o);

@@ -258,6 +258,23 @@ describe('views', () => {
     app.dispose();
   });
 
+  it('calls onActivate and onDeactivate with this 980001, as the watch does', async () => {
+    const xml =
+      "<uiView><onActivate>trace('activate', this)</onActivate>" +
+      "<onDeactivate>trace('deactivate', this)</onDeactivate>" +
+      "<userInput><pushButton><name>up</name><onClick>trace('up', this)</onClick></pushButton></userInput></uiView>";
+    const app = await App.load(pkg([], 'return function(){}', {}, { 't.xml': xml }));
+    app.openView('t');
+    app.pressButton('up');
+    app.closeView();
+    assert.deepEqual(traces(app), [
+      't.xml onActivate: activate 980001',
+      't.xml up onClick: up undefined',
+      't.xml onDeactivate: deactivate 980001',
+    ]);
+    app.dispose();
+  });
+
   it('runs onLoad as a strict function per load, whose scope the other view scripts share', async () => {
     const xml =
       "<uiView><onLoad>trace('load', typeof this, typeof arguments, typeof n);var n = 1;" +
