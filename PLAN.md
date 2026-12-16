@@ -130,8 +130,8 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
      the build tool rejects it in main.js). Present: Math, Function, eval, TextEncoder, TextDecoder,
      ArrayBuffer, DataView, Float64Array, Uint8ClampedArray. Missing: Proxy, Reflect, Symbol, Promise, Map,
      CBOR, print, require. Errors carry a number as their message (`TypeError: 6`), `stack` is a string,
-     `lineNumber` is missing. The sandbox now deletes the `JSON` and `RegExp` globals too; whether a regular
-     expression literal works on the watch is not known (it does in the sandbox).
+     `lineNumber` is missing. The sandbox now deletes the `JSON` and `RegExp` globals too. Regular expression
+     literals do not work either (2026-12-16, below).
    - **The global object is the firmware's.** `new Function('return this;')()` (sloppy code) reaches it in
      both contexts, and its own properties are the same list there: the firmware UI's globals (`gc bFun
      setVis nvi osp nsto ... inExercise ... sfHr ... buildSummaryZoneGraph`, ~150 names), none of the
@@ -144,7 +144,7 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
      `undefined` and `arguments` an object. Its `var`s are visible to that load's `onActivate`,
      `onDeactivate` and `outputFormat` scripts (which can call functions defined in `onLoad`), but not to
      main.js, to the other template, or to the same template loaded again (each load starts from nothing).
-     In `onActivate`, `this` is a number. The sandbox now does the same, except `this` (see Decisions).
+     In `onActivate`, `this` is a number (980001, see 2026-12-16 below). The sandbox now does the same, except `this` (see Decisions).
    - **`unload('_cm')` switches the view** about a second later: `getUserInterface` is called again and the
      returned template loaded and activated. The old view's `onDeactivate` is not called. The sandbox now
      does the same, right after the script that called `unload`.
@@ -152,6 +152,21 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
      now does the same.
    - The firmware's global `gc` is a script function of 2 parameters (`function () { [ecmascript code] }`),
      not a native one, so it is probably the UI's own helper, not a garbage collector. Not called.
+   Probed on 2026-12-16 with `calibration/stack-probe` on a Vertical:
+   - **No regular expressions.** A regular expression literal does not compile (`SyntaxError: 5`), in
+     main.js and in a template script alike. A main.js with one would not load. They work in the sandbox.
+   - **The value stack is 2.1.1's**: 8 B per entry (packed values, as in lowmem), grown in steps of 128
+     entries (1,024 B), with 64 entries kept spare on function entry. Every refused request was a multiple
+     of 1,024 B (5,120, 6,144, 9,216, 17,408), and 100 more elements asked 1,024 B more. So the value stack
+     can hold at most 512 entries (4,096 B): `new Array(n + 1).join('x')` works up to n = 400 (sandbox
+     432) and `Math.max.apply` passes at most 343 arguments (sandbox 377). The 32 more in the sandbox are
+     2.7.0's smaller spare (32 entries). The sandbox's lowmem grows the value stack to exactly what it
+     needs, so it counts up to 1 KB less for it than the watch holds, and it refuses requests the watch
+     makes in other sizes (sandbox 4,720 B and 5,520 B for the requests above). The `join` finding below
+     holds on the watch.
+   - **`this` in `onActivate` and `onDeactivate` is the number 980001**, the number in the firmware's
+     `elem[980001]._onLoad()` warning, so probably the view's element id.
+
    Where apps A, B and C (see Measurements) run out of memory in the sandbox (2026-12-16): lowmem, default
    scenario with `--exercise-resources`, `--memory-limit` (bytes above the baseline) in 32 B steps. A run
    counts as ok without callback errors and with the same outputs as a run without a limit (B fails
@@ -222,8 +237,8 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
   scripts (onActivate, onDeactivate, buttons, canvas builds, outputFormat) are created first, as functions,
   then the onLoad code runs, so they share its scope even if it throws. How the firmware does it is not
   known; this gives the measured visibility. A script that does not compile is found by compiling each
-  alone, then left out. `this` in onActivate is `undefined` (a number on the watch; what it is is not
-  known). `unload('_cm')` reloads the view after the current script, not a second later. Side effect: the
+  alone, then left out. `this` in onActivate is `undefined` (980001 on the watch, measured
+  2026-12-16). `unload('_cm')` reloads the view after the current script, not a second later. Side effect: the
   view's scripts are now compiled functions held while it is open (before, programs compiled when they ran)
   and onLoad's scope lives as long as they do, so an open view holds more: 1-2 KB in the apps tried. How
   the watch holds them is not known.
@@ -313,8 +328,8 @@ Findings to follow up:
   (milestone 5, 2026-12-16).
 - **Array.prototype.join grows the value stack.** `new Array(2001).join('x')` left ~16 KB held after the call:
   Duktape's value stack grew and is only shrunk by a mark-and-sweep GC. Joining large arrays may cost
-  apps far more than the result string. Found while writing a calibration app; the watch should behave the same
-  if its engine matches. With the block limit, joining about 500 elements or more fails outright.
+  apps far more than the result string. Found while writing a calibration app. On the watch joining more than 400 elements fails outright
+  (2026-12-16), so a join costs at most ~4 KB there.
 - **Engine blocks in "largest block"** (fixed 2026-12-12). evaluate's ~1 KB largest block was the value stack
   growing, not app data. Value stacks and the string table are now reported apart ("engine block",
   `largestEngineRequest`). When an app runs out of memory on the watch, either kind can be the failed `JSalloc`.
@@ -329,5 +344,5 @@ Findings to follow up:
 
 - **Engine fidelity**: the watch runs Duktape 2.1.1 with ROM built-ins (2026-12-14). Is it `low_memory`
   with 16-bit fields and pointers?
-  The buffer header matches it (12 bytes); other structures and the options that only change
-  the engine's own baseline are unconfirmed.
+  The buffer header matches it (12 bytes), and so do value stack entries (8 bytes, packed); other
+  structures and the options that only change the engine's own baseline are unconfirmed.

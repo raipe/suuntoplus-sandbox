@@ -1,0 +1,19 @@
+<!-- Each line logged starts with 'u ':
+       u regex <result>          a regular expression literal in a template script
+       u act this <typeof> <value>    'this' in onActivate
+       u deact this <typeof> <value>  'this' in onDeactivate -->
+<uiView
+  onLoad="
+    try {
+      systemEvent('u regex ' + new Function('return /a+b/.test(\'xaab\');')());
+    } catch (e) {
+      systemEvent('u regex threw ' + e.name + ': ' + e.message);
+    }"
+  onActivate="systemEvent('u act this ' + typeof this + ' ' + this);"
+  onDeactivate="systemEvent('u deact this ' + typeof this + ' ' + this);">
+  <div id="suuntoplus">
+    <div class="cm-mid p-hc" style="top:40%">
+      <span class="f-num sp-d-xs"><eval input="Zapp/{zapp_index}/Output/step" outputFormat="Count_Threedigits" /></span>
+    </div>
+  </div>
+</uiView>

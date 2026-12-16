@@ -1,0 +1,11 @@
+{
+  "name": "Stack probe",
+  "version": "1.0",
+  "author": "suuntoplus-sandbox calibration",
+  "description": "Logs whether regular expressions work and how far the value stack grows",
+  "type": "feature",
+  "usage": "workout",
+  "modificationTime": 1796500000,
+  "out": [{ "name": "step" }],
+  "template": [{ "name": "t.html" }]
+}
