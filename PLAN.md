@@ -152,6 +152,27 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
      now does the same.
    - The firmware's global `gc` is a script function of 2 parameters (`function () { [ecmascript code] }`),
      not a native one, so it is probably the UI's own helper, not a garbage collector. Not called.
+   Where apps A, B and C (see Measurements) run out of memory in the sandbox (2026-12-16): lowmem, default
+   scenario with `--exercise-resources`, `--memory-limit` (bytes above the baseline) in 32 B steps. A run
+   counts as ok without callback errors and with the same outputs as a run without a limit (B fails
+   silently: no error, its outputs stay `undefined`).
+
+   | App | fails below | ok, then fails again | ok from | peak without a limit |
+   |---|---|---|---|---|
+   | A | 34,560 | 34,560-35,104; fails 35,136-35,456 | 35,488 | 35,488 |
+   | B | 5,552 | | 5,552 | 5,693 |
+   | C | 22,784 | 22,784-22,976; fails 23,008-23,040 | 23,072 | 23,696 |
+
+   - **GC timing does not change where an app fails.** `--gc-after-callbacks` gave the same results: a failed
+     allocation first runs an emergency GC, which frees what a GC after each callback would have. It changes
+     the peaks reported, not the memory an app needs. Fragmentation could change this; the sandbox has none.
+   - **Failure is not monotonic in the limit.** A lower limit makes the emergency GC run earlier, and an
+     emergency GC also compacts objects: in A, 348 B less was live after the first tick. So an app can run
+     in a heap slightly smaller than one where it fails. The "ok from" column is what an app needs.
+   - A refused allocation is not yet a failure: the emergency GC often frees enough. The CLI counts every
+     refusal (exit code 1), so it reports a failure where the app ran.
+   - Next: compare with which apps run on which watches.
+
    Ideas: ask Suunto about a way to read the script heap; the firmware's `JSalloc` log lines when an app
    runs out of memory, compared with the sandbox's largest request.
 
@@ -288,7 +309,8 @@ Breakdown (milestone 4), lowmem, with the view open:
 Findings to follow up:
 - **GC timing matters.** App B holds 2.7 KB, but evaluate's peak climbs to 7.0 KB because garbage from
   each tick waits for Duktape's voluntary GC; with a GC after every callback it stays at 4.1 KB. Whether the
-  firmware runs one is unknown (milestone 5).
+  firmware runs one is unknown (milestone 5). It changes the peak, not where an app runs out of memory
+  (milestone 5, 2026-12-16).
 - **Array.prototype.join grows the value stack.** `new Array(2001).join('x')` left ~16 KB held after the call:
   Duktape's value stack grew and is only shrunk by a mark-and-sweep GC. Joining large arrays may cost
   apps far more than the result string. Found while writing a calibration app; the watch should behave the same
