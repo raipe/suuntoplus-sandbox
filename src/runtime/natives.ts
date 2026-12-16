@@ -190,10 +190,10 @@ export function installNatives(ctx: NativeContext): void {
     dropRefs(args);
   });
   // As on the watch: the arguments run together, strings as they are, numbers with three decimals
-  // (systemEvent('done ', 1) logs "done 1.000").
+  // (systemEvent('done ', 1) logs "done 1.000"), cut at 53 characters.
   engine.defineFunction(g, 'systemEvent', (...args) => {
     const text = (a: JsValue) => (typeof a === 'string' ? a : typeof a === 'number' ? a.toFixed(3) : describe(a));
-    log('systemEvent', args.map(text).join(''));
+    log('systemEvent', args.map(text).join('').slice(0, 53));
     dropRefs(args);
   });
 

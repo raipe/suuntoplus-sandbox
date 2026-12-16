@@ -139,7 +139,7 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
      `evalFile`, ...) or variables. So `var`s in a template's `onLoad` are not globals on the watch, unlike
      in the sandbox. Apps share the global object with
      the firmware's own scripts, which fits the earlier sign that they share its heap.
-   - `systemEvent` lines are cut after about 53 characters of text.
+   - `systemEvent` lines are cut after 53 characters of text. The sandbox now does the same.
    - **Each template load runs `onLoad` as a new strict function** (`scope-probe`, 2026-12-15): `this` is
      `undefined` and `arguments` an object. Its `var`s are visible to that load's `onActivate`,
      `onDeactivate` and `outputFormat` scripts (which can call functions defined in `onLoad`), but not to
@@ -148,7 +148,8 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
    - **`unload('_cm')` switches the view** about a second later: `getUserInterface` is called again and the
      returned template loaded and activated. The old view's `onDeactivate` is not called. The sandbox now
      does the same, right after the script that called `unload`.
-   - An `outputFormat` script runs twice right after its view activates, then once a second.
+   - An `outputFormat` script runs twice right after its view activates, then once a second. The sandbox
+     now does the same.
    - The firmware's global `gc` is a script function of 2 parameters (`function () { [ecmascript code] }`),
      not a native one, so it is probably the UI's own helper, not a garbage collector. Not called.
    Ideas: ask Suunto about a way to read the script heap; the firmware's `JSalloc` log lines when an app

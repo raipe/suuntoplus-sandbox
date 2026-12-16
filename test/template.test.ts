@@ -125,6 +125,7 @@ describe('views', () => {
       'subscription: s 5',
       't.xml build: draw 280',
       't.xml outputFormat: fmt undefined',
+      't.xml outputFormat: fmt undefined',
     ]);
 
     app.log.length = 0;

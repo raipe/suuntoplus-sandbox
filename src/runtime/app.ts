@@ -17,9 +17,9 @@
 //
 // Views: openView(template) runs the template's scripts in the app's heap, without rendering: uiView
 // onLoad, then onActivate, canvas build functions (with a drawing context that records the drawing), and
-// outputFormat scripts (again on each tick). Button handlers run with pressButton(). As on the watch, each
-// load of a view runs onLoad as a new strict function, and the view's other scripts are functions in its
-// scope: they see onLoad's variables, which are not globals and do not outlive the view.
+// outputFormat scripts, twice (then once on each tick). Button handlers run with pressButton(). As on the
+// watch, each load of a view runs onLoad as a new strict function, and the view's other scripts are functions
+// in its scope: they see onLoad's variables, which are not globals and do not outlive the view.
 // app.ui records what the view asks its display to show (format results, setText/setStyle, navigation,
 // drawings).
 // closeView() runs onDeactivate and drops the subscriptions the view's scripts made. unload('_cm') replaces
@@ -491,6 +491,7 @@ export class App {
     this.loadView(view, templateScripts(xml));
     this.runHandlers(view, 'onActivate', `${file} onActivate`);
     this.refreshCanvases();
+    this.updateFormats();
     this.updateFormats();
     this.startGraphs();
   }

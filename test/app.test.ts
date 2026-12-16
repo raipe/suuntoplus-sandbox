@@ -214,6 +214,16 @@ describe('App', () => {
     app.dispose();
   });
 
+  it('cuts systemEvent output at 53 characters, as the watch log does', async () => {
+    const app = await App.load(pkg(['onLoad'], 'return function(){systemEvent(new Array(61).join("x"), 1)}'));
+    app.call('onLoad');
+    assert.deepEqual(
+      app.log.filter((l) => l.kind === 'systemEvent').map((l) => l.text),
+      [new Array(54).join('x')],
+    );
+    app.dispose();
+  });
+
   it('passes the event code and onEvent id', async () => {
     const app = await App.load(pkg(['onEvent', 'onLap'], 'return function(_e,_,_d){return [_e,_d]}'));
     assert.deepEqual(app.call('onEvent', 7), [16384, 7]);
