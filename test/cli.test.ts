@@ -64,10 +64,16 @@ describe('command line', () => {
     );
   });
 
-  it('exits 1 when the memory limit is exceeded', () => {
+  it('exits 1 when a request fails under the memory limit', () => {
     const r = run(fixture('leaky'), '--ticks', '200', '--memory-limit', '4000');
     assert.equal(r.status, 1);
-    assert.match(r.stdout, /allocations refused/);
+    assert.match(r.stdout, /Memory limit 4,000 B: [\d,]+ requests? failed \([\d,]+ attempts refused\)/);
+  });
+
+  it('exits 0 when every refused attempt is recovered by a GC', () => {
+    const r = run(fixture('cyclic'), '--ticks', '30', '--memory-limit', '3000');
+    assert.equal(r.status, 0, r.stdout);
+    assert.match(r.stdout, /Memory limit 3,000 B: no request failed; [\d,]+ attempts refused, each recovered after a GC/);
   });
 
   it('reports the block limit, and exits 1 when a request exceeds it', () => {

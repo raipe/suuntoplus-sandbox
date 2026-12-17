@@ -315,9 +315,51 @@ describe('memory', () => {
     const [count, failed] = held as [number, boolean];
     assert.ok(count >= 7 && count <= 8, `held ${count}`); // 4,052 B each in 32 KB, less overheads
     assert.equal(failed, true);
-    assert.ok(engine.stats().refused > 0);
+    const s = engine.stats();
+    assert.ok(s.refused > 0);
+    assert.ok(s.failed > 0);
     engine.setHeapLimit(undefined);
     assert.equal(engine.evaluate('held.push(new Uint8Array(4000))'), count + 1);
+    engine.dispose();
+  });
+
+  it('counts a request as failed only when every attempt is refused', async () => {
+    const engine = await Engine.create();
+    const make = engine.evaluate(
+      '(function (n) { try { return new Uint8Array(n).length; } catch (e) { return e.name; } })',
+      { asRef: true },
+    ) as JsRef;
+    // Objects that refer to themselves: only a mark-and-sweep GC frees them.
+    engine.evaluate('for (var i = 0; i < 200; i++) { var o = { i: i }; o.self = o; } 0');
+    engine.setHeapLimit(engine.stats().live + 1000);
+    assert.equal(engine.call(make, [3000]), 3000);
+    const s = engine.stats();
+    assert.ok(s.refused > 0, 'the first attempt is refused');
+    assert.equal(s.failed, 0, 'the GC before a retry frees enough');
+    engine.setHeapLimit(engine.stats().live + 1000);
+    assert.equal(engine.call(make, [3000]), 'Error');
+    assert.equal(engine.stats().failed, 1);
+    make.release();
+    engine.dispose();
+  });
+
+  it("does not count a GC's own failed requests", async () => {
+    const engine = await Engine.create();
+    const make = engine.evaluate(
+      '(function (n) { try { return new Uint8Array(n).length; } catch (e) { return e.name; } })',
+      { asRef: true },
+    ) as JsRef;
+    // Objects with spare room in their property tables: an emergency GC compacts them, which asks for new,
+    // smaller tables before it frees the old ones, and goes on without them if it cannot have them.
+    engine.evaluate(
+      'var held = []; for (var i = 0; i < 20; i++) { var o = {}; for (var k = 0; k < 30; k++) o["k" + k] = k;' +
+        ' for (k = 5; k < 30; k++) delete o["k" + k]; held.push(o); } 0',
+    );
+    // A request over the block limit fails on every attempt, each retry after an emergency GC.
+    engine.setHeapLimit(engine.stats().live + 200);
+    assert.equal(engine.call(make, [5000]), 'Error');
+    assert.equal(engine.stats().failed, 1);
+    make.release();
     engine.dispose();
   });
 
@@ -366,6 +408,7 @@ describe('memory', () => {
       assert.equal(failed, true);
       const s = engine.stats();
       assert.equal(s.oversize, 11); // one attempt and 10 retries, as the watch logs
+      assert.equal(s.failed, 1);
       assert.equal(s.largestOversize, 4097);
       assert.equal(s.refused, 0);
       engine.setBlockLimit(undefined);

@@ -3,7 +3,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import type { JsValue } from './engine/engine.ts';
-import { App, type Checkpoint } from './runtime/app.ts';
+import { App, type Checkpoint, type MemoryReport } from './runtime/app.ts';
 import { KIND_LABELS, type Breakdown, type BreakdownKind } from './runtime/breakdown.ts';
 import { runDefaultScenario, runDefaultScenarioRealtime, type ScenarioResult } from './runtime/scenario.ts';
 import { readFea, type FeaPackage } from './runtime/fea.ts';
@@ -40,7 +40,7 @@ Options:
   --json <file>          also write the full report as JSON ("-" for stdout only)
   -h, --help             show this help
 
-Exit code: 0 ok, 1 callback errors or refused allocations, 2 the app could not be loaded.`;
+Exit code: 0 ok, 1 callback errors or failed allocations, 2 the app could not be loaded.`;
 
 function parseValue(text: string): JsValue {
   try {
@@ -63,6 +63,14 @@ function pairs(list: string[] | undefined, what: string): Record<string, JsValue
 const n = (v: number) => Math.round(v).toLocaleString('en-US');
 
 type WithBreakdown = Checkpoint & { breakdown: Breakdown };
+
+/** The memory limit's outcome: not exceeded, refusals that GCs recovered from, or failed requests. */
+function memoryLimitSummary({ refused, failed }: MemoryReport): string {
+  if (!refused) return 'not exceeded';
+  const attempts = `${n(refused)} attempts refused`;
+  if (!failed) return `no request failed; ${attempts}, each recovered after a GC`;
+  return `${n(failed)} ${failed === 1 ? 'request' : 'requests'} failed (${attempts})`;
+}
 
 /** What memory consists of after load, with the view open and at the last tick. */
 function printBreakdown(checkpoints: Checkpoint[]): void {
@@ -305,8 +313,7 @@ async function main(): Promise<number> {
     const window = `live after GC, ticks ${Math.ceil(ticks / 2)}-${ticks}`;
     console.log(`\nGrowth: ${growth} (${window})${g > 0 ? '  <- possible leak' : ''}`);
     if (memoryLimit !== undefined) {
-      const refused = memory.refused ? `${memory.refused} allocations refused` : 'not exceeded';
-      console.log(`Memory limit ${n(memoryLimit)} B: ${refused}`);
+      console.log(`Memory limit ${n(memoryLimit)} B: ${memoryLimitSummary(memory)}`);
     }
     if (memory.blockLimit > 0) {
       const oversize = memory.oversize
@@ -365,7 +372,7 @@ Display calls (recorded, not drawn): ${[...display].map(([fn, c]) => `${fn} x${c
   }
 
   app.dispose();
-  return result.errors > 0 || memory.refused > 0 || memory.oversize > 0 ? 1 : 0;
+  return result.errors > 0 || memory.failed > 0 ? 1 : 0;
 }
 
 process.exitCode = await main();

@@ -45,13 +45,22 @@ const VALSTACK_PATCHES = [
   ],
 ];
 
+// Counts a request that fails even after Duktape's GC retries (native/engine.c). Not every request makes
+// the same number of attempts: one started by a voluntary GC skips the first.
+const FAILED_REQUEST_PATCHES = [['alloc', 'size'], ['realloc', 'newsize'], ['realloc_indirect', 'newsize']].map(
+  ([fn, size]) => {
+    const from = `"duk_heap_mem_${fn}() failed even after gc, alloc size %ld", (long) ${size}));\n`;
+    return [from, `${from}\tsandbox_request_failed(heap);\n`];
+  },
+);
+
 /** Variant name -> text spliced into duk_config.h at its override marker, and [old, new] edits of duktape.c. */
 const VARIANTS = {
   lowmem: {
     overrides: readFileSync(join(ROOT, 'native', 'config', 'lowmem.h'), 'utf8'),
-    patches: [...REGEXP_PATCHES, ...VALSTACK_PATCHES],
+    patches: [...REGEXP_PATCHES, ...VALSTACK_PATCHES, ...FAILED_REQUEST_PATCHES],
   },
-  default: { overrides: '', patches: REGEXP_PATCHES },
+  default: { overrides: '', patches: [...REGEXP_PATCHES, ...FAILED_REQUEST_PATCHES] },
 };
 
 /** Copies Duktape's `file` into `dir` with each [old, new] edit applied; throws unless each old text occurs once. */

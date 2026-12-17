@@ -169,16 +169,15 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
      `elem[980001]._onLoad()` warning, so probably the view's element id. The sandbox now does the same.
 
    Where apps A, B and C (see Measurements) run out of memory in the sandbox (2026-12-16, re-run on
-   2026-12-17 with the 2.1.1 value stack): lowmem, default
-   scenario with `--exercise-resources`, `--memory-limit` (bytes above the baseline) in 32 B steps. A run
-   counts as ok without callback errors and with the same outputs as a run without a limit (B fails
-   silently: no error, its outputs stay `undefined`).
+   2026-12-17 with the 2.1.1 value stack): lowmem, default scenario with `--exercise-resources`,
+   `--memory-limit` (bytes above the baseline) in 32 B steps. A run counts as ok when the CLI exits 0: no
+   callback error and no allocation request that failed after all its retries.
 
    | App | fails below | ok, then fails again | ok from | peak without a limit |
    |---|---|---|---|---|
    | A | 34,248 | 34,248-34,792; fails 34,824-35,144 | 35,176 | 35,176 |
-   | B | 5,536 | | 5,536 | 5,661 |
-   | C | 22,728 | 22,728-22,888; fails 22,920 | 22,952 | 22,972 |
+   | B | 5,536 | 5,536-5,568; fails 5,600-5,632 | 5,664 | 5,661 |
+   | C | 22,728 | 22,728-22,888; fails 22,920-22,984 | 23,016 | 22,972 |
 
    - **GC timing does not change where an app fails.** `--gc-after-callbacks` gave the same results: a failed
      allocation first runs an emergency GC, which frees what a GC after each callback would have. It changes
@@ -186,8 +185,13 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
    - **Failure is not monotonic in the limit.** A lower limit makes the emergency GC run earlier, and an
      emergency GC also compacts objects: in A, 348 B less was live after the first tick (first run). So an app can run
      in a heap slightly smaller than one where it fails. The "ok from" column is what an app needs.
-   - A refused allocation is not yet a failure: the emergency GC often frees enough. The CLI counts every
-     refusal (exit code 1), so it reports a failure where the app ran.
+   - **A refused allocation is not yet a failure**: the GC before a retry often frees enough (B: 411,345
+     refused attempts in one run, no failed request). The CLI now fails a run only for a request that
+     failed after every retry (2026-12-17); before, it failed on any refusal.
+   - **An app can fail without errors or wrong outputs.** At B 5,600 and C 22,952 one request failed, and
+     each app caught the error in its BLE setup, logged its own error line and retried later. A first
+     version of this table, which looked only at errors and outputs, counted those runs as ok. B also
+     fails silently at lower limits: no error, its outputs stay `undefined`.
    - Next: compare with which apps run on which watches.
 
    Ideas: ask Suunto about a way to read the script heap; the firmware's `JSalloc` log lines when an app
@@ -230,7 +234,8 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
 - **Block limit in lowmem** (2026-12-14): requests over 4,096 B fail, as measured on a watch, after the
   heap is created (the watch's built-ins are in ROM, ours are not). On by default so that apps fail in the
   sandbox where they would on the watch; `blockLimit: 0` / `--block-limit 0` turns it off. Refusals are
-  counted per attempt, as the watch logs them (11 per request), and fail the CLI run (exit code 1).
+  counted per attempt, as the watch logs them (11 per request); a request refused on every attempt fails
+  the CLI run (exit code 1).
 - **Call depth limit in lowmem** (2026-12-15): 96 calls, as measured on a watch, set at compile time
   (`DUK_USE_CALLSTACK_LIMIT`). On the watch it is the 4,096 B block limit on 2.1.1's call stack array; 2.7.0
   allocates each call separately, so the limit stands in for it. The error is a `RangeError` instead of the

@@ -131,8 +131,10 @@ export interface MemoryReport {
   checkpoints: Checkpoint[];
   /** By main.js callback name, and "timer", "subscription", "$.get callback", "$.put callback". */
   callbacks: Record<string, CallbackStats>;
-  /** Allocations refused because of `memoryLimit`. */
+  /** Allocation attempts refused because of `memoryLimit`, as `MemoryStats.refused`. */
   refused: number;
+  /** Requests that failed after every retry, as `MemoryStats.failed`. */
+  failed: number;
   /** Largest single allocation allowed; 0 for none. */
   blockLimit: number;
   /** Allocation attempts refused because of `blockLimit`, as `MemoryStats.oversize`. */
@@ -598,6 +600,7 @@ export class App {
       checkpoints: [...this.checkpoints],
       callbacks: structuredClone(this.callbackStats),
       refused: s.refused,
+      failed: s.failed,
       blockLimit: this.engine.blockLimit,
       oversize: s.oversize,
       largestOversize: s.largestOversize,

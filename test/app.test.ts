@@ -351,7 +351,9 @@ describe('App memory', () => {
     );
     const n = app.call('evaluate') as number;
     assert.ok(n >= 8 && n <= 10, `held ${n}`);
-    assert.ok(app.memory().refused > 0);
+    const m = app.memory();
+    assert.ok(m.refused > 0);
+    assert.ok(m.failed > 0);
     app.dispose();
   });
 

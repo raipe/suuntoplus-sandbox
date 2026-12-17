@@ -20,6 +20,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+/* Counts a request that Duktape gave up on after all its GC retries; scripts/build-wasm.mjs hooks it in. */
+struct duk_heap;
+static void sandbox_request_failed(struct duk_heap *heap);
 #include "duktape.c"
 #include <emscripten.h>
 
@@ -219,7 +222,7 @@ static void *raw_realloc(void *ptr, size_t req) {
 #endif
 
 static struct {
-  double live, peak, blocks, allocs, total, max_req, max_engine_req, refused, oversize, max_oversize;
+  double live, peak, blocks, allocs, total, max_req, max_engine_req, refused, oversize, max_oversize, failed;
   size_t limit;
   size_t block_limit; /* largest single block; 0 for none */
 } st;
@@ -254,10 +257,20 @@ static void note_grow(size_t req, int engine) {
   st.allocs++;
 }
 
-/* Whether a request for size bytes is over the block limit; if so, it is counted as refused. */
+/* A GC's own requests (compacting objects) are not counted: the GC goes on without them, unseen by scripts. */
+static void sandbox_request_failed(duk_heap *heap) {
+  if (!heap->ms_running) st.failed++;
+}
+
+/* Counts a refused attempt in *count; returns NULL, the refusal. */
+static void *refuse(double *count) {
+  (*count)++;
+  return NULL;
+}
+
+/* Whether a request for size bytes is over the block limit; if so, notes it as the largest such request. */
 static int over_block_limit(size_t size) {
   if (!st.block_limit || size <= st.block_limit) return 0;
-  st.oversize++;
   if (size > st.max_oversize) st.max_oversize = (double) size;
   return 1;
 }
@@ -265,10 +278,10 @@ static int over_block_limit(size_t size) {
 static void *eng_alloc(void *ud, duk_size_t size) {
   (void) ud;
   if (size == 0) return NULL;
-  if (over_block_limit(size)) return NULL;
-  if (st.limit && st.live + size > st.limit) { st.refused++; return NULL; }
+  if (over_block_limit(size)) return refuse(&st.oversize);
+  if (st.limit && st.live + size > st.limit) return refuse(&st.refused);
   void *p = raw_alloc(size);
-  if (!p) { st.refused++; return NULL; }
+  if (!p) return refuse(&st.refused);
   st.blocks++;
   st.total += size;
   st.live += size;
@@ -289,10 +302,10 @@ static void *eng_realloc(void *ud, void *ptr, duk_size_t size) {
   if (size == 0) { eng_free(ud, ptr); return NULL; }
   size_t old = raw_size(ptr);
   int engine = size > old && engine_block(ptr);
-  if (size > old && over_block_limit(size)) return NULL;
-  if (size > old && st.limit && st.live - old + size > st.limit) { st.refused++; return NULL; }
+  if (size > old && over_block_limit(size)) return refuse(&st.oversize);
+  if (size > old && st.limit && st.live - old + size > st.limit) return refuse(&st.refused);
   void *n = raw_realloc(ptr, size);
-  if (!n) { st.refused++; return NULL; }
+  if (!n) return refuse(&st.refused);
   st.live = st.live - old + size;
   if (size > old) {
     st.total += size - old;
@@ -995,8 +1008,9 @@ EXPORT void engine_set_limit(double limit) { st.limit = (size_t) limit; }
 
 EXPORT void engine_set_block_limit(double block_limit) { st.block_limit = (size_t) block_limit; }
 
-/* out[0..9]: live, peak, blocks, allocations, total allocated, largest request, refused, largest request
- * for an engine block (see engine_block), requests refused for the block limit, the largest of those. */
+/* out[0..10]: live, peak, blocks, allocations, total allocated, largest request, attempts refused for the
+ * heap limit, largest request for an engine block (see engine_block), attempts refused for the block limit,
+ * the largest of those, requests that failed. */
 EXPORT void engine_stats(double *out) {
   out[0] = st.live;
   out[1] = st.peak;
@@ -1008,6 +1022,7 @@ EXPORT void engine_stats(double *out) {
   out[7] = st.max_engine_req;
   out[8] = st.oversize;
   out[9] = st.max_oversize;
+  out[10] = st.failed;
 }
 
 /* ------------------------------------------------------------------------------------------------

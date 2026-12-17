@@ -61,7 +61,7 @@ export interface MemoryStats {
    * stack, which grows with call depth and with builtins such as `Array.prototype.join`, or the string table.
    */
   largestEngineRequest: number;
-  /** Allocations refused because of the heap limit. */
+  /** Allocation attempts refused because of the heap limit (Duktape makes up to 11 per request). */
   refused: number;
   /**
    * Allocation attempts refused because of the block limit. Duktape makes up to 11 attempts per request,
@@ -70,6 +70,12 @@ export interface MemoryStats {
   oversize: number;
   /** Largest of the requests refused because of the block limit; 0 if none. */
   largestOversize: number;
+  /**
+   * Requests that failed: refused even after all of Duktape's GC retries, for the heap limit, the block
+   * limit or a full arena.
+   * A request whose first attempts are refused but whose retry succeeds after a GC is not counted.
+   */
+  failed: number;
 }
 
 /** Struct sizes (bytes) of the engine build, and the options that change them. */
@@ -177,7 +183,7 @@ const AS_REF = 1;
 const STRICT = 2;
 const KIND: Record<SourceKind, number> = { program: 0, functionBody: 1, expression: 2 };
 /** Number of doubles engine_stats writes. */
-const STATS_SLOTS = 10;
+const STATS_SLOTS = 11;
 const encoder = new TextEncoder();
 
 export class Engine {
@@ -366,6 +372,7 @@ export class Engine {
       largestEngineRequest: f[7]!,
       oversize: f[8]!,
       largestOversize: f[9]!,
+      failed: f[10]!,
     };
   }
 
