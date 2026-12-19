@@ -192,7 +192,30 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
      each app caught the error in its BLE setup, logged its own error line and retried later. A first
      version of this table, which looked only at errors and outputs, counted those runs as ok. B also
      fails silently at lower limits: no error, its outputs stay `undefined`.
-   - Next: compare with which apps run on which watches.
+   Probed on 2026-12-19 with `calibration/heap-fill` on the Vertical (software 2.50.28), filling the heap in
+   one callback, the largest blocks first, and freeing it before the callback returned:
+   - **`evaluate` runs in the start menu**, before `onExerciseStart`: the fill at the 30th `evaluate` ran
+     about 30 s after the app was selected, with no exercise started. The sandbox's default scenario calls
+     it only after `onExerciseStart`.
+   - **About 84.6 KB was free for an app there.** The probe held 17 blocks of 4,096 B and then 9 of 1,024 B
+     at once; the sandbox holds the same blocks from `--memory-limit 84604` up (`match.ts`). Apps A, B and
+     C need 5.7-35.2 KB (table above), well below that. One measurement, in the start menu.
+   - **The heap is fragmented**: with the same bytes the sandbox fits 19 blocks of 4,096 B and 1 of
+     1,024 B. After the 17th large block, 9 KB was free but not in 4 KB pieces.
+   - **A fill kills the watch even when the probe survives it.** Both runs froze and the watch had to be
+     restarted. The first (down to 16 B blocks) froze while the heap was full, with failed requests of
+     16-120 B the probe never made. The second (stopping at 1,024 B) froze about 5 s after the probe had
+     logged and freed everything, with no failed request after it. The firmware allocates from the same
+     heap while an app's callback runs, and seems to fail somewhere that is not logged. So 84.6 KB is what
+     an app can take for a moment, not what it can hold; how much less is safe is not known.
+   - On each failed request the firmware also logs `Zapp: releaseMemoryCb (exec. zapp)` and
+     `Zapp: ReleaseMem -> None avail.`: it asks the running app to release memory, and there is none.
+   - In the 1,024 B stage, 8 requests failed once, a 1,796 B request then failed 11 times, and the
+     1,024 B request succeeded. The fills of 2026-12-06 failed the same 1,796 B. Possibly the emergency GC
+     compacting a large object, such as the firmware's global object (~150 properties); a failure there
+     only skips the compaction.
+   - Next: a fill with 4,096 B blocks only, in `onExerciseStart`, which leaves up to 4 KB free, for a
+     measurement during an exercise; `evaluate` before `onExerciseStart` in the default scenario.
 
    Ideas: ask Suunto about a way to read the script heap; the firmware's `JSalloc` log lines when an app
    runs out of memory, compared with the sandbox's largest request.
