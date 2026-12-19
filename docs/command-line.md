@@ -45,6 +45,9 @@ npx suuntoplus-sandbox hr.dev --ticks 60 --ble-replay hr-trace.json
   simulated clock: answers to the app's requests at once, notifications and disconnects at their recorded
   time after the connect. Where the app does something the recording lacks, the log says so and the
   simulated peripheral answers.
+- With webbluetooth 7.1.1, a real device that disconnects on its own (out of range, battery out) is not
+  reported: notifications stop, but the app never gets 101, and does not reconnect. Disconnects in a
+  replayed recording and from the simulated peripheral are reported.
 
 ## Memory breakdown
 
