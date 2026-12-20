@@ -214,8 +214,11 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
      1,024 B request succeeded. The fills of 2026-12-06 failed the same 1,796 B. Possibly the emergency GC
      compacting a large object, such as the firmware's global object (~150 properties); a failure there
      only skips the compaction.
-   - Next: a fill with 4,096 B blocks only, in `onExerciseStart`, which leaves up to 4 KB free, for a
-     measurement during an exercise; `evaluate` before `onExerciseStart` in the default scenario.
+   - Next: what an app can hold rather than take for a moment, with `calibration/heap-hold`: it holds a
+     fixed amount from `onLoad` to the end, and runs that survive a whole exercise or freeze halve the
+     range, starting at 60 KB. A fill with 4,096 B blocks only, in `onExerciseStart`, which leaves up to
+     4 KB free, could add a measurement during an exercise; `evaluate` before `onExerciseStart` in the
+     default scenario.
 
    Ideas: ask Suunto about a way to read the script heap; the firmware's `JSalloc` log lines when an app
    runs out of memory, compared with the sandbox's largest request.
