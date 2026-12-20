@@ -12,7 +12,8 @@
   Each view load's scripts share one strict function scope, as on the watch, and `unload('_cm')` switches
   views.
 - **Memory reports**: memory at checkpoints, figures per callback and script, growth per tick, and a
-  breakdown of what an app holds.
+  breakdown of what an app holds. The highest peak is compared with what apps could hold on a Suunto
+  Vertical: fits, close to the limit, or too big.
 - **BLE**: device apps run against a simulated peripheral, or a real device through Web Bluetooth, in real
   time. Sessions with a real device can be recorded and replayed.
 - **Display state**: what a view asks its display to show (texts, styles, navigation, canvas drawing) is

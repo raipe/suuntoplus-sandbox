@@ -243,8 +243,8 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
      selected and enabled again after the exercise.
    - **`onExerciseEnd` is called when the user disables an app in the start menu**, with no exercise
      started; not when the firmware unloads it for memory. Not modelled in the sandbox.
-   - Next: report against this budget in the CLI (fits, close to the limit, too big), noting that it is
-     for one watch and software version; the same probe on other watches.
+   - The CLI now compares an app's highest peak with this budget (`VERTICAL_BUDGET`, 2026-12-20): fits up
+     to 64,692, too big from 72,452, close to the limit between. Next: the same probe on other watches.
 
    Ideas: ask Suunto about a way to read the script heap (`JsTotMem` is logged at least sometimes); the
    firmware's `JSalloc` log lines when an app runs out of memory, compared with the sandbox's largest

@@ -64,6 +64,18 @@ describe('command line', () => {
     );
   });
 
+  it('compares the highest peak with the Vertical budget', () => {
+    const r = run(fixture('counter'), '--ticks', '2');
+    assert.match(r.stdout, /Suunto Vertical, software 2\.50\.28: fits\n {2}highest peak [\d,]+ B; apps held up to 69,892 B/);
+    const json = (...args: string[]) => {
+      const out = run(fixture('counter'), '--ticks', '2', '--json', '-', ...args);
+      return JSON.parse(out.stdout) as { budget?: { verdict: string; highest: number } };
+    };
+    assert.equal(json().budget?.verdict, 'fits');
+    assert.equal(json('--variant', 'default').budget, undefined);
+    assert.equal(json('--memory-limit', '50000').budget, undefined);
+  });
+
   it('runs --menu-ticks seconds in the start menu before onExerciseStart', () => {
     const report = (menuTicks: string) => {
       const r = run(fixture('leaky'), '--ticks', '5', '--menu-ticks', menuTicks, '--json', '-');

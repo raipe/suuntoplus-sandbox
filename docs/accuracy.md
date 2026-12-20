@@ -23,10 +23,16 @@ on the watch, so the sandbox is built from what can be observed:
   (on the watch, a number).
 - **Measured here, not on the watch**: bytes the app holds, peaks, the largest block. These are Duktape's
   requested sizes; the watch's allocator adds its own overhead per block, which is not known.
-- **Not known**: how much heap an app gets (the watch shares it with the firmware's own scripts and other
-  apps; estimates from watch logs and forum tests are around 28-37 KB), whether the firmware runs a GC
-  between callbacks (`--gc-after-callbacks` gives the lower bound), and how the watch's allocator fragments:
-  it needs contiguous free space, so a large block can fail while enough memory is free in total.
+- **How much an app can hold, checked on a Suunto Vertical** (software 2.50.28): a test app that holds a
+  fixed amount from load to the end held what the sandbox counts as 69,892 bytes above the baseline through
+  whole exercises, and the watch unloaded it at 72,452. The watch's JavaScript heap is 133,120 bytes, shared
+  with the firmware's own scripts and other apps. When the firmware runs short, it unloads the app, without
+  telling the user: the app can be selected in the start menu but is not there in the exercise. The report
+  compares an app's highest peak with this budget. Other watches have not been measured.
+- **Not known**: whether the firmware runs a GC between callbacks (`--gc-after-callbacks` gives the lower
+  bound), and how the watch's allocator fragments: it needs contiguous free space, so a large block can fail
+  while enough memory is free in total (on the Vertical, 9 KB was free after the last 4,096-byte block that
+  fit).
 - **Not simulated**: rendering (template scripts run, elements are not drawn; graphs get their data),
   graphs with `get value` or `get compilation` input, or with a script or several sources as input, more than one BLE connection,
   the accelerometer, `translate`, and the `auto` and `timediff` formats. In named formats, the `!` pattern

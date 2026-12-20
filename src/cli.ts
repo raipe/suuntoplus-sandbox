@@ -5,6 +5,7 @@ import { parseArgs } from 'node:util';
 import type { JsValue } from './engine/engine.ts';
 import { App, type Checkpoint, type MemoryReport } from './runtime/app.ts';
 import { KIND_LABELS, type Breakdown, type BreakdownKind } from './runtime/breakdown.ts';
+import { budgetVerdict, VERTICAL_BUDGET, type BudgetVerdict, type WatchBudget } from './runtime/budget.ts';
 import { runDefaultScenario, runDefaultScenarioRealtime, type ScenarioResult } from './runtime/scenario.ts';
 import { readFea, type FeaPackage } from './runtime/fea.ts';
 import type { Peripheral } from './runtime/ble.ts';
@@ -72,6 +73,31 @@ function memoryLimitSummary({ refused, failed }: MemoryReport): string {
   const attempts = `${n(refused)} attempts refused`;
   if (!failed) return `no request failed; ${attempts}, each recovered after a GC`;
   return `${n(failed)} ${failed === 1 ? 'request' : 'requests'} failed (${attempts})`;
+}
+
+interface BudgetReport extends WatchBudget {
+  /** The highest peak above the baseline in the run. */
+  highest: number;
+  verdict: BudgetVerdict;
+}
+
+/** The run's highest peak against a watch's budget. */
+function budgetReport(memory: MemoryReport, budget: WatchBudget): BudgetReport {
+  const highest = Math.max(0, ...memory.checkpoints.map((c) => c.peak));
+  return { ...budget, highest, verdict: budgetVerdict(highest, budget) };
+}
+
+function printBudget(b: BudgetReport): void {
+  const verdict = { fits: 'fits', close: 'close to the limit', 'too big': 'too big' }[b.verdict];
+  console.log(`
+${b.watch}: ${verdict}`);
+  console.log(
+    `  highest peak ${n(b.highest)} B; apps held up to ${n(b.held)} B there through an exercise, ` +
+      `and were unloaded from ${n(b.unloaded)} B`,
+  );
+  if (b.verdict === 'fits') return;
+  console.log('  The watch unloads an app that holds too much, without telling the user. The peak includes');
+  console.log(`  garbage a GC could free: --memory-limit ${b.held} shows whether the app runs in what was held.`);
 }
 
 /** What memory consists of after load, with the view open and at the last tick. */
@@ -263,6 +289,7 @@ async function main(): Promise<number> {
   const layout = app.engine.layout();
   const outputs = app.outputs();
   const missingResources = app.missingResources();
+  const budget = variant === 'lowmem' && memoryLimit === undefined ? budgetReport(memory, VERTICAL_BUDGET) : undefined;
   const report = {
     file,
     manifest: app.manifest,
@@ -272,6 +299,7 @@ async function main(): Promise<number> {
     result,
     outputs,
     missingResources,
+    budget,
     log: app.log,
   };
 
@@ -329,6 +357,7 @@ async function main(): Promise<number> {
         : 'not exceeded';
       console.log(`Block limit ${n(memory.blockLimit)} B: ${oversize}`);
     }
+    if (budget) printBudget(budget);
     const outputList = Object.entries(outputs).map(([k, val]) => `${k}=${JSON.stringify(val)}`);
     console.log(`\nOutputs: ${outputList.join(', ') || '(none)'}`);
     const viewNote = result.view ? ` (view scripts of ${result.view} run; not rendered)` : '';

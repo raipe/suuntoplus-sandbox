@@ -70,6 +70,9 @@ app.dispose();
 - `runDefaultScenario(app, { ticks, menuTicks })` is the command's scenario (`menuTicks`: seconds in the
   start menu before onExerciseStart, default 10). `runRealtime(app, { seconds, signal })` and
   `runDefaultScenarioRealtime(app, { ticks, signal })` run in real time, for real devices.
+- `budgetVerdict(bytes, budget = VERTICAL_BUDGET)` says whether an app that needs `bytes` above the baseline
+  (lowmem) fits a watch's budget: `'fits'`, `'close'` or `'too big'`. `VERTICAL_BUDGET` was measured on a
+  Suunto Vertical with software 2.50.28.
 
 ## Watch functions
 

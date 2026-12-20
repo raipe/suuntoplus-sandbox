@@ -65,6 +65,7 @@ export {
   type RecordingOptions,
   type TraceEntry,
 } from './runtime/ble-trace.ts';
+export { budgetVerdict, VERTICAL_BUDGET, type BudgetVerdict, type WatchBudget } from './runtime/budget.ts';
 export { AppStorage } from './runtime/storage.ts';
 export { readZip } from './runtime/zip.ts';
 export {

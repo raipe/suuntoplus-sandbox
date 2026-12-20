@@ -10,7 +10,8 @@ app's logic without a watch.
 
 Status: Apps run their callbacks, resources, timers, the scripts of their templates and BLE (`appConn`, with a
 simulated peripheral, a real device, or a recorded session); nothing is rendered. The figures are close to the
-watch's but not calibrated against it: see [How close to the watch](docs/accuracy.md). Plans are in [PLAN.md](PLAN.md).
+watch's, and the report compares them with how much an app could hold on a watch: see
+[How close to the watch](docs/accuracy.md). Plans are in [PLAN.md](PLAN.md).
 
 ## Install
 
