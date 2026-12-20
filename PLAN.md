@@ -215,13 +215,40 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
      1,024 B request succeeded. The fills of 2026-12-06 failed the same 1,796 B. Possibly the emergency GC
      compacting a large object, such as the firmware's global object (~150 properties); a failure there
      only skips the compaction.
-   - Next: what an app can hold rather than take for a moment, with `calibration/heap-hold`: it holds a
-     fixed amount from `onLoad` to the end, and runs that survive a whole exercise or freeze halve the
-     range, starting at 60 KB. A fill with 4,096 B blocks only, in `onExerciseStart`, which leaves up to
-     4 KB free, could add a measurement during an exercise.
+   Probed on 2026-12-20 with `calibration/heap-hold` on the same watch: the probe allocates a fixed amount
+   in `onLoad` (4,096 B blocks and one smaller one), holds it until it is unloaded, and logs every minute.
+   `match.ts` gives the smallest `--memory-limit` at which the sandbox runs the same package through the
+   default scenario.
 
-   Ideas: ask Suunto about a way to read the script heap; the firmware's `JSalloc` log lines when an app
-   runs out of memory, compared with the sandbox's largest request.
+   | Held | Sandbox limit | On the watch |
+   |---|---|---|
+   | 60 KB | 64,692 | held: 2 min in the start menu, 16 min of exercise |
+   | 65 KB | 69,892 | held, twice: 4.5 min of exercise, then 46 min with Maps opened |
+   | 67.5 KB | 72,452 | unloaded in the start menu 1 s and 4 s after loading |
+   | 70 KB | 75,084 | unloaded in the start menu 0-7 s after loading, 4 times |
+
+   - **An app can hold 69.9-72.5 KB above the baseline** (sandbox units), on the Vertical with software
+     2.50.28; 64.7 KB with margin (60 KB held). Apps A, B and C need 5.7-35.2 KB. The 84.6 KB of the fill
+     is what an app can take for a moment, not keep.
+   - **The firmware unloads an app that holds too much**, when its own UI runs short: `Zapp:
+     releaseMemoryCb (exec. ui)`, the app disabled, `Zapp 3: ReleaseMem -> unload`. Nothing is shown: the
+     app could be selected in the start menu and the exercise started without it. The fills froze the
+     watch instead because memory ran out while the app's code was running (`exec. zapp`), when the app
+     cannot be unloaded. An unload came as the watch began looking for its configured heart rate belt
+     (`BLE Sensor Link ... Conn`; the belt was not on) and also with nothing else logged, so the
+     firmware's own use varies by a few KB.
+   - **The JS heap is 133,120 B.** Once, as the 70 KB probe loaded, the firmware logged `WRN UI_FRAMEWORK :
+     JsTotMem 131272/133120`. With the app holding ~72 KB, the firmware's scripts and the other apps
+     loaded then took ~59 KB. The watch face app (`zwwatc01`, "Vertical") is disabled when an app is
+     selected and enabled again after the exercise.
+   - **`onExerciseEnd` is called when the user disables an app in the start menu**, with no exercise
+     started; not when the firmware unloads it for memory. Not modelled in the sandbox.
+   - Next: report against this budget in the CLI (fits, close to the limit, too big), noting that it is
+     for one watch and software version; the same probe on other watches.
+
+   Ideas: ask Suunto about a way to read the script heap (`JsTotMem` is logged at least sometimes); the
+   firmware's `JSalloc` log lines when an app runs out of memory, compared with the sandbox's largest
+   request.
 
 6. **Real BLE devices** (done 2026-12-07): `appConn` over a `Peripheral` (simulated, Web Bluetooth, recording,
    replay), disconnects and failures, real-time mode; `--ble-device`, `--record`, `--ble-replay` (see
