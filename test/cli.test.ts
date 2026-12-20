@@ -23,8 +23,8 @@ describe('command line', () => {
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /^Counter 1\.0/);
     assert.match(r.stdout, /live after GC/);
-    assert.match(r.stdout, /evaluate\s+30\s+0/);
-    assert.match(r.stdout, /ticks=60, maxHr=150/);
+    assert.match(r.stdout, /evaluate\s+40\s+0/); // 10 in the start menu
+    assert.match(r.stdout, /ticks=60, maxHr=150/); // evaluate counts only after onExerciseStart
     assert.match(r.stdout, /Growth: 0\.0 B per tick/);
   });
 
@@ -56,12 +56,27 @@ describe('command line', () => {
       memory: { checkpoints: { label: string }[] };
     };
     assert.equal(report.manifest.name, 'Leaky');
-    assert.equal(report.outputs.n, 20);
+    assert.equal(report.outputs.n, 30);
     assert.ok(report.result.growthPerTick > 20);
     assert.deepEqual(
       report.memory.checkpoints.map((c) => c.label),
-      ['compiled', 'loaded', 'onLoad', 'view', 'tick 1', 'tick 10', 'tick 20', 'end'],
+      ['compiled', 'loaded', 'onLoad', 'start menu', 'view', 'tick 1', 'tick 10', 'tick 20', 'end'],
     );
+  });
+
+  it('runs --menu-ticks seconds in the start menu before onExerciseStart', () => {
+    const report = (menuTicks: string) => {
+      const r = run(fixture('leaky'), '--ticks', '5', '--menu-ticks', menuTicks, '--json', '-');
+      assert.equal(r.status, 0, r.stderr);
+      return JSON.parse(r.stdout) as { outputs: { n: number }; memory: { checkpoints: { label: string }[] } };
+    };
+    const menu = report('3');
+    assert.equal(menu.outputs.n, 8);
+    assert.ok(menu.memory.checkpoints.some((c) => c.label === 'start menu'));
+    const none = report('0');
+    assert.equal(none.outputs.n, 5);
+    assert.ok(!none.memory.checkpoints.some((c) => c.label === 'start menu'));
+    assert.equal(run(fixture('leaky'), '--menu-ticks', '-1').status, 2);
   });
 
   it('exits 1 when a request fails under the memory limit', () => {
@@ -94,7 +109,7 @@ describe('command line', () => {
   it('replays a BLE trace', () => {
     // A recording from a Polar H7. evaluate connects at tick 1 (1000 ms), and notifications arrive at their
     // recorded time after it: hr 61, recorded at 19105 ms, arrives at 20105 ms, so tick 20 still has 62.
-    const r = run(file('hrdevice.dev'), '--ticks', '21', '--ble-replay', file('hr-trace.json'));
+    const r = run(file('hrdevice.dev'), '--ticks', '21', '--menu-ticks', '0', '--ble-replay', file('hr-trace.json'));
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /Outputs: con=1, hr=61/);
   });
@@ -103,7 +118,8 @@ describe('command line', () => {
     // The Polar H7's battery was taken out and put back: 101 recorded at 44481 ms, 100 at 62916 ms, then
     // notifications from 0 bpm on. With the connect at tick 1, they arrive at ticks 46 and 64.
     const outputs = (ticks: number) => {
-      const r = run(file('hrdevice.dev'), '--ticks', String(ticks), '--ble-replay', file('hr-disconnect-trace.json'));
+      const r = run(file('hrdevice.dev'), '--ticks', String(ticks), '--menu-ticks', '0',
+        '--ble-replay', file('hr-disconnect-trace.json'));
       assert.equal(r.status, 0, r.stderr);
       return /Outputs: (.*)/.exec(r.stdout)?.[1];
     };

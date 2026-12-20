@@ -16,11 +16,13 @@ import { exerciseResources } from './runtime/resources.ts';
 const USAGE = `Usage: suuntoplus-sandbox <package> [options]
 
 Runs a built SuuntoPlus app (.fea, or .dev for device apps) in the watch's JavaScript engine and
-reports its memory: onLoad, onExerciseStart, getUserInterface and the scripts of its template,
-N seconds (evaluate, timers, subscriptions), onExerciseEnd, getSummaryOutputs.
+reports its memory: onLoad, a few seconds in the start menu (evaluate, timers, subscriptions),
+onExerciseStart, getUserInterface and the scripts of its template, N seconds (evaluate, timers,
+subscriptions), onExerciseEnd, getSummaryOutputs.
 
 Options:
   --ticks <n>            seconds of exercise (evaluate calls), default 60
+  --menu-ticks <n>       seconds in the start menu before the exercise starts (evaluate calls), default 10
   --variant <name>       engine build: lowmem (default, closest to the watch) or default
   --memory-limit <bytes> fail allocations above this many app bytes (exit code 1 if any fail)
   --block-limit <bytes>  fail single allocations larger than this (exit code 1 if any fail); default 4096
@@ -117,6 +119,7 @@ async function main(): Promise<number> {
       allowPositionals: true,
       options: {
         ticks: { type: 'string' },
+        'menu-ticks': { type: 'string' },
         variant: { type: 'string' },
         'memory-limit': { type: 'string' },
         'block-limit': { type: 'string' },
@@ -152,6 +155,11 @@ async function main(): Promise<number> {
   const memoryLimit = o['memory-limit'] === undefined ? undefined : Number(o['memory-limit']);
   if (!Number.isInteger(ticks) || ticks < 1 || (memoryLimit !== undefined && !(memoryLimit > 0))) {
     console.error('--ticks and --memory-limit need positive numbers');
+    return 2;
+  }
+  const menuTicks = o['menu-ticks'] === undefined ? 10 : Number(o['menu-ticks']);
+  if (!Number.isInteger(menuTicks) || menuTicks < 0) {
+    console.error('--menu-ticks needs a whole number (0 for none)');
     return 2;
   }
   const blockLimit = o['block-limit'] === undefined ? undefined : Number(o['block-limit']);
@@ -239,7 +247,7 @@ async function main(): Promise<number> {
     const abort = new AbortController();
     const stop = () => abort.abort();
     process.once('SIGINT', stop);
-    result = await runDefaultScenarioRealtime(app, { ticks, signal: abort.signal });
+    result = await runDefaultScenarioRealtime(app, { ticks, menuTicks, signal: abort.signal });
     process.off('SIGINT', stop);
     const d = web.device;
     if (!d) console.error('BLE: no device found');
@@ -249,7 +257,7 @@ async function main(): Promise<number> {
       console.error(`BLE: trace written to ${o.record}`);
     }
   } else {
-    result = runDefaultScenario(app, { ticks });
+    result = runDefaultScenario(app, { ticks, menuTicks });
   }
   const memory = app.memory();
   const layout = app.engine.layout();

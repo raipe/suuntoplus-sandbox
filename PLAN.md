@@ -63,7 +63,7 @@ The API is in the README (App API); how loading, events, time and views work is 
 
 ### CLI
 
-`suuntoplus-sandbox <app.fea>` runs the default scenario (onLoad, onExerciseStart, getUserInterface and its view, N seconds,
+`suuntoplus-sandbox <app.fea>` runs the default scenario (onLoad, 10 s in the start menu, onExerciseStart, getUserInterface and its view, N seconds,
 onExerciseEnd, getSummaryOutputs) and prints a memory table. `--json` for machine output.
 Later: `--scenario file.js`, and an app directory instead of a `.fea` (built through the Editor's build library).
 
@@ -195,8 +195,9 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
    Probed on 2026-12-19 with `calibration/heap-fill` on the Vertical (software 2.50.28), filling the heap in
    one callback, the largest blocks first, and freeing it before the callback returned:
    - **`evaluate` runs in the start menu**, before `onExerciseStart`: the fill at the 30th `evaluate` ran
-     about 30 s after the app was selected, with no exercise started. The sandbox's default scenario calls
-     it only after `onExerciseStart`.
+     about 30 s after the app was selected, with no exercise started. The default scenario now runs 10
+     `evaluate` calls before `onExerciseStart` (`--menu-ticks`, 2026-12-20); the measurements above were
+     made without them.
    - **About 84.6 KB was free for an app there.** The probe held 17 blocks of 4,096 B and then 9 of 1,024 B
      at once; the sandbox holds the same blocks from `--memory-limit 84604` up (`match.ts`). Apps A, B and
      C need 5.7-35.2 KB (table above), well below that. One measurement, in the start menu.
@@ -217,8 +218,7 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
    - Next: what an app can hold rather than take for a moment, with `calibration/heap-hold`: it holds a
      fixed amount from `onLoad` to the end, and runs that survive a whole exercise or freeze halve the
      range, starting at 60 KB. A fill with 4,096 B blocks only, in `onExerciseStart`, which leaves up to
-     4 KB free, could add a measurement during an exercise; `evaluate` before `onExerciseStart` in the
-     default scenario.
+     4 KB free, could add a measurement during an exercise.
 
    Ideas: ask Suunto about a way to read the script heap; the firmware's `JSalloc` log lines when an app
    runs out of memory, compared with the sandbox's largest request.

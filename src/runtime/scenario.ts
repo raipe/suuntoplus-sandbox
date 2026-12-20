@@ -7,6 +7,11 @@ import { runRealtime, type Clock } from './realtime.ts';
 export interface ScenarioOptions {
   /** Seconds of exercise (evaluate calls). Default 60. */
   ticks?: number;
+  /**
+   * Seconds in the start menu before the exercise starts: evaluate calls between onLoad and
+   * onExerciseStart, as on the watch. Default 10; 0 for none.
+   */
+  menuTicks?: number;
   /** Called before each tick (1-based), to change inputs. */
   onTick?: (app: App, tick: number) => void;
 }
@@ -28,13 +33,16 @@ export interface ScenarioResult {
 }
 
 /**
- * onLoad, onExerciseStart, getUserInterface and opening the template it names (view scripts),
- * `ticks` seconds (evaluate, timers, subscriptions, outputFormat scripts), closing the view,
- * onExerciseEnd, getSummaryOutputs. Checkpoints: "onLoad", "view" (after getUserInterface and the
- * view's scripts), "tick 1", the middle tick, the last tick and "end".
+ * onLoad, `menuTicks` seconds in the start menu (evaluate, timers, subscriptions), onExerciseStart,
+ * getUserInterface and opening the template it names (view scripts), `ticks` seconds (evaluate, timers,
+ * subscriptions, outputFormat scripts), closing the view, onExerciseEnd, getSummaryOutputs. Checkpoints:
+ * "onLoad", "start menu" (if `menuTicks` is not 0), "view" (after getUserInterface and the view's
+ * scripts), "tick 1", the middle tick, the last tick and "end".
  */
 export function runDefaultScenario(app: App, options: ScenarioOptions = {}): ScenarioResult {
-  const run = begin(app, options);
+  const loaded = load(app, options);
+  for (let t = 1; t <= loaded.menuTicks; t++) app.tick();
+  const run = begin(app, options, loaded);
   for (let t = 1; t <= run.ticks; t++) {
     options.onTick?.(app, t);
     app.tick();
@@ -51,14 +59,16 @@ export interface RealtimeScenarioOptions extends ScenarioOptions {
 }
 
 /**
- * The default scenario with its ticks in real time (runRealtime), for apps that talk to real devices.
- * Same steps and checkpoints; if aborted, the last tick that ran counts as the last.
+ * The default scenario with its ticks, start menu included, in real time (runRealtime), for apps that
+ * talk to real devices. Same steps and checkpoints; if aborted, the last tick that ran counts as the last.
  */
 export async function runDefaultScenarioRealtime(
   app: App,
   options: RealtimeScenarioOptions = {},
 ): Promise<ScenarioResult> {
-  const run = begin(app, options);
+  const loaded = load(app, options);
+  await runRealtime(app, { seconds: loaded.menuTicks, signal: options.signal, clock: options.clock });
+  const run = begin(app, options, loaded);
   const ran = await runRealtime(app, {
     seconds: run.ticks,
     signal: options.signal,
@@ -70,21 +80,37 @@ export async function runDefaultScenarioRealtime(
   return run.finish();
 }
 
-/** The steps before the ticks; returns what records the ticks and runs the steps after them. */
-function begin(app: App, options: ScenarioOptions) {
-  const ticks = Math.max(1, options.ticks ?? 60);
-  const errorsBefore = countErrors(app);
-  const call = (cb: CallbackName): JsValue => {
-    try {
-      return app.call(cb);
-    } catch {
-      return undefined; // counted from the callback statistics
-    }
-  };
+function call(app: App, cb: CallbackName): JsValue {
+  try {
+    return app.call(cb);
+  } catch {
+    return undefined; // counted from the callback statistics
+  }
+}
 
-  call('onLoad');
+interface Loaded {
+  /** Start menu ticks to run before begin. */
+  menuTicks: number;
+  /** Script errors before the scenario. */
+  errorsBefore: number;
+}
+
+/** Calls onLoad. */
+function load(app: App, options: ScenarioOptions): Loaded {
+  const errorsBefore = countErrors(app);
+  call(app, 'onLoad');
   app.checkpoint('onLoad');
-  call('onExerciseStart');
+  return { menuTicks: Math.max(0, options.menuTicks ?? 10), errorsBefore };
+}
+
+/**
+ * The steps after the start menu and before the exercise ticks; returns what records the ticks and runs
+ * the steps after them.
+ */
+function begin(app: App, options: ScenarioOptions, { menuTicks, errorsBefore }: Loaded) {
+  const ticks = Math.max(1, options.ticks ?? 60);
+  if (menuTicks > 0) app.checkpoint('start menu');
+  call(app, 'onExerciseStart');
   let userInterface: JsValue = undefined;
   try {
     userInterface = app.openUserInterface();
@@ -112,8 +138,8 @@ function begin(app: App, options: ScenarioOptions) {
     },
     finish(): ScenarioResult {
       app.closeView();
-      call('onExerciseEnd');
-      const summary = call('getSummaryOutputs');
+      call(app, 'onExerciseEnd');
+      const summary = call(app, 'getSummaryOutputs');
       app.checkpoint('end');
       const growthPerTick = mid && last && lastTick > middle ? (last.live - mid.live) / (lastTick - middle) : 0;
       return { userInterface, view, summary, errors: countErrors(app) - errorsBefore, growthPerTick };

@@ -67,7 +67,8 @@ app.dispose();
   through a Web Bluetooth `Bluetooth` (the browser's `navigator.bluetooth`, or one from the webbluetooth
   package in Node); `RecordingPeripheral(inner)` records a session as a trace (`trace()`, `formatTrace`);
   `ReplayPeripheral(parseTrace(text))` plays one back.
-- `runDefaultScenario(app, { ticks })` is the command's scenario. `runRealtime(app, { seconds, signal })` and
+- `runDefaultScenario(app, { ticks, menuTicks })` is the command's scenario (`menuTicks`: seconds in the
+  start menu before onExerciseStart, default 10). `runRealtime(app, { seconds, signal })` and
   `runDefaultScenarioRealtime(app, { ticks, signal })` run in real time, for real devices.
 
 ## Watch functions

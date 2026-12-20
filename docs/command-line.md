@@ -5,8 +5,10 @@ npx suuntoplus-sandbox app.fea --ticks 60 --resource Activity/Move/-1/HeartRate/
 ```
 
 Runs the app (a `.fea`, or `.dev` for device apps, as built by the SuuntoPlus Editor) through onLoad,
-onExerciseStart, getUserInterface, the scripts of the template it names (without rendering), 60 seconds of
-evaluate, timers and subscriptions, onExerciseEnd and getSummaryOutputs, and prints:
+10 seconds in the start menu (evaluate, timers and subscriptions, as the watch runs them there;
+`--menu-ticks`), onExerciseStart, getUserInterface, the scripts of the template it names (without
+rendering), 60 seconds of evaluate, timers and subscriptions (`--ticks`), onExerciseEnd and
+getSummaryOutputs, and prints:
 
 - memory at checkpoints: bytes held after GC, the peak since the previous checkpoint, the largest single block
   and the largest engine block (a value stack or the string table, which grow with what the engine does, such
