@@ -68,9 +68,9 @@ describe('command line', () => {
     const r = run(fixture('counter'), '--ticks', '2');
     assert.match(
       r.stdout,
-      /Suunto Vertical, software 2\.50\.28: fits\n {2}watch use [\d,]+ B: peak [\d,]+ B in \d+ blocks, 71 B more each/,
+      /Suunto Vertical, software 2\.50\.28: fits\n {2}watch use [\d,]+ B: peak [\d,]+ B in \d+ blocks, 67 B more each/,
     );
-    assert.match(r.stdout, /apps held up to 77,204 B there/);
+    assert.match(r.stdout, /apps held up to 79,502 B there/);
     const json = (...args: string[]) => {
       const out = run(fixture('counter'), '--ticks', '2', '--json', '-', ...args);
       return JSON.parse(out.stdout) as { budget?: { verdict: string; highest: number } };

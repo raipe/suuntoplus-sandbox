@@ -26,11 +26,12 @@ on the watch, so the sandbox is built from what can be observed:
 - **How much an app can hold, checked on a Suunto Vertical** (software 2.50.28): a test app that holds a
   fixed amount from load to the end held what the sandbox counts as 69,892 bytes above the baseline in 4,096
   byte blocks through whole exercises, and the watch unloaded it at 72,452. In 64 byte blocks it held 36,392
-  and ran out at 39,702: the watch spends about 61-81 bytes per block more than the sandbox counts. The
+  and ran out at 39,702; in 1,024 byte blocks it held 69,050 for 22 minutes. The watch spends about 67
+  bytes per block more than the sandbox counts: with that, all three sizes held up to about 79,400. The
   watch's JavaScript heap is 133,120 bytes, shared with the firmware's own scripts and other apps. When the
   firmware runs short, it unloads the app, without telling the user: the app can be selected in the start
-  menu but is not there in the exercise. The report compares an app's highest peak, plus 71 bytes per
-  block allocated then, with this budget. Only these two block sizes and this watch have been measured.
+  menu but is not there in the exercise. The report compares an app's highest peak, plus 67 bytes per
+  block allocated then, with this budget. Only these three block sizes and this watch have been measured.
 - **Not known**: whether the firmware runs a GC between callbacks (`--gc-after-callbacks` gives the lower
   bound), and how the watch's allocator fragments: it needs contiguous free space, so a large block can fail
   while enough memory is free in total (on the Vertical, 9 KB was free after the last 4,096-byte block that

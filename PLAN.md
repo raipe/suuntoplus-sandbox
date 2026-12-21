@@ -258,6 +258,7 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
    | 24 KB in 64 B strings | 31,680 | 467 | held, 7.5 min of exercise with Maps opened |
    | 28 KB in 64 B strings | 36,392 | 531 | held, 6.5 min of exercise with Maps opened |
    | 32 KB in 64 B strings | 39,704 at 497 | 580 | ran out after 497 blocks in the start menu, froze |
+   | 61 KB in 1,024 B strings | 69,050 (peak) | 156 at the peak | held: 3 min, then 22.5 min of exercise with Maps opened |
    | 65 KB in 4,096 B blocks (above) | 69,892 | ~116 | held |
    | 67.5 KB in 4,096 B blocks (above) | 72,452 | ~116 | unloaded |
 
@@ -276,11 +277,17 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
      app's display glitched and the watch UI froze about 30 s later. The second, filled in the start menu,
      held. The 64 B Uint8Array fill in `onLoad`, as the start menu was being built, glitched the display.
      The probe now holds at the 30th `evaluate` with `HOLD_AT` 'menu'; the exercise must start after it.
-   - The CLI's verdict now counts blocks (2026-12-21): watch use = a checkpoint's peak + 71 B x the blocks
-     allocated at that peak (`peakBlocks`), the middle of 61-81 B, the range for which the probes' own
-     peaks and blocks separate held from failed. `VERTICAL_BUDGET` in these units: fits 71,720 (60 KB in
-     4 KB blocks), held 77,204 (65 KB), unloaded 79,764 (67.5 KB). The 32 KB string probe comes to 81,947,
-     too big; Sky Map to 57,745, fits.
+   - The CLI's verdict now counts blocks (2026-12-21): watch use = a checkpoint's peak + k x the blocks
+     allocated at that peak (`peakBlocks`). With the 64 B and 4 KB runs, k = 61-81 B separated held from
+     failed. The 1 KB run then held at 69,050 in 156 blocks, which needs k <= 64 against the 67.5 KB
+     unload, and the 64 B fill needs k >= 67: no k separates them all. k = 67 B comes closest, with the
+     most held (79,502, the 1 KB run) 150 B above the least that failed (79,352, the 67.5 KB unload), well
+     within the few KB the firmware's own use varies. So one cost per block explains 64 B, 1 KB and 4 KB
+     blocks; a cost proportional to size cannot explain the 64 B runs. When JsTotMem was logged during
+     the 1 KB run (Maps opening), 128,996 of 133,120 B were in use. `VERTICAL_BUDGET`: k 67, fits 71,324
+     (60 KB in 4 KB blocks), held 79,502, unloaded 79,352; too big only above both, so the 1 KB probe
+     that held is close to the limit. The 32 KB string probe comes to 79,567, too big; Sky Map to 56,349,
+     fits.
    - Each fill that ran out kept failing requests of the firmware for about 3 s (2,048, 1,796, 1,104, 248,
      68 B and others, each 11 times) and then froze the watch, even after the probe freed its blocks.
 

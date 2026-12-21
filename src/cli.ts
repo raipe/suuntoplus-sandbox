@@ -102,7 +102,10 @@ ${b.watch}: ${verdict}`);
     `  watch use ${n(b.highest)} B: peak ${n(b.peak)} B in ${n(b.peakBlocks)} blocks, ${b.blockBytes} B more each ` +
       `on the watch`,
   );
-  console.log(`  apps held up to ${n(b.held)} B there through an exercise, and were unloaded from ${n(b.unloaded)} B`);
+  const overlap = b.unloaded <= b.held ? " (the firmware's own use varies)" : '';
+  console.log(
+    `  apps held up to ${n(b.held)} B there through an exercise, and were unloaded from ${n(b.unloaded)} B${overlap}`,
+  );
   if (b.verdict === 'fits') return;
   const limit = b.held - b.blockBytes * b.peakBlocks;
   console.log('  The watch unloads an app that holds too much, without telling the user. The peak includes');
