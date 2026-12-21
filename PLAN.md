@@ -245,6 +245,39 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
      started; not when the firmware unloads it for memory. Not modelled in the sandbox.
    - The CLI now compares an app's highest peak with this budget (`VERTICAL_BUDGET`, 2026-12-20): fits up
      to 64,692, too big from 72,452, close to the limit between. Next: the same probe on other watches.
+   Probed on 2026-12-20 and 21 with small blocks (`BLOCK_BYTES` 64), to see what the watch spends per block
+   that the sandbox does not count. Block counts are the sandbox's after GC, above the baseline; byte
+   counts are `match.ts` limits (for 4,096 B blocks, of the earlier probe version that ran).
+
+   | Held | Sandbox limit | Blocks | On the watch |
+   |---|---|---|---|
+   | 64 B Uint8Arrays, filled in `onLoad` | | | ran out after 331 blocks (~40.3 KB) |
+   | 64 B strings, filled in `onLoad` | | | ran out after 497 blocks (~39.3 KB) |
+   | 64 B strings, filled at the 30th `evaluate` in the start menu | | | ran out after 465 blocks (37.5 KB) |
+   | 20 KB in 64 B strings | 27,144 | 403 | held: twice; the first run froze the watch (below) |
+   | 24 KB in 64 B strings | 31,680 | 467 | held, 7.5 min of exercise with Maps opened |
+   | 28 KB in 64 B strings | 36,392 | 531 | held, 6.5 min of exercise with Maps opened |
+   | 32 KB in 64 B strings | 39,704 at 497 | 580 | ran out after 497 blocks in the start menu, froze |
+   | 65 KB in 4,096 B blocks (above) | 69,892 | ~116 | held |
+   | 67.5 KB in 4,096 B blocks (above) | 72,452 | ~116 | unloaded |
+
+   - **The watch spends about 65-87 B per block more than the sandbox counts.** With watch use = sandbox
+     bytes + k x blocks, the runs that held stay below the ones that failed only for k from about 65 to 87
+     B; at 76 B the held runs come to 76.7-78.7 KB and the failed ones to 81.3-83.8 KB. The fills' failure
+     points were the real limit: the first fill to run out without the probe's own array growing (465)
+     was close to the 497 of the others. An allocator header and the watch's Duktape 2.1.1 object layouts
+     are possible causes; the measurements cannot tell them apart. Only 64 B and 4,096 B blocks were
+     measured: whether k is the same for other sizes is not known.
+   - **The byte-only budget is too optimistic for many small blocks**: 32 KB in 64 B strings, 39.7 KB in
+     sandbox units, ran out where 4 KB blocks hold 69.9 KB. Sky Map (App A: peak 32,966 B, 298 blocks
+     after GC) comes to about 55 KB at 76 B per block and runs on the watch.
+   - **A fill that runs while the firmware's UI is busy can freeze the watch.** The first 20 KB run filled
+     4 s after Maps closed, at the start of an exercise; the probe logged `ok` with no failed request, the
+     app's display glitched and the watch UI froze about 30 s later. The second, filled in the start menu,
+     held. The 64 B Uint8Array fill in `onLoad`, as the start menu was being built, glitched the display.
+     The probe now holds at the 30th `evaluate` with `HOLD_AT` 'menu'; the exercise must start after it.
+   - Each fill that ran out kept failing requests of the firmware for about 3 s (2,048, 1,796, 1,104, 248,
+     68 B and others, each 11 times) and then froze the watch, even after the probe freed its blocks.
 
    Ideas: ask Suunto about a way to read the script heap (`JsTotMem` is logged at least sometimes); the
    firmware's `JSalloc` log lines when an app runs out of memory, compared with the sandbox's largest

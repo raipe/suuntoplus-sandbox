@@ -1,11 +1,12 @@
 // Calibration probe for how much memory an app can hold. It allocates HOLD_BYTES (requested bytes: blocks
 // of BLOCK_BYTES and one smaller block for the rest) and keeps them until the app is unloaded: in onLoad
-// with HOLD_AT 'load', or at the 30th evaluate with 'menu' (in the start menu once it is built, unless
-// the exercise was started before). The arrays that keep the blocks are made at full size first, so that
-// only the blocks are allocated as the heap fills. It never asks for more, so the firmware always has
-// what is left. Small blocks show what the watch spends per block, which large ones hide. BLOCK_KIND
-// 'bytes' makes each block a Uint8Array (a 12 B header, and an object besides); 'string' makes it a
-// unique string, one request of its length + 14 B in both the watch's Duktape and the sandbox's.
+// with HOLD_AT 'load', or at the 30th evaluate with 'menu' (in the start menu once it is built, if the
+// exercise starts after it: a fill of many blocks while the exercise UI starts has frozen a watch). The
+// arrays that keep the blocks are made at full size first, so that only the blocks are allocated as the
+// heap fills. It never asks for more, so the firmware always has what is left. Small blocks show what
+// the watch spends per block, which large ones hide. BLOCK_KIND 'bytes' makes each block a Uint8Array
+// (a 12 B header, and an object besides); 'string' makes it a unique string, one request of its length
+// + 14 B in both the watch's Duktape and the sandbox's.
 // Lines starting with 'p ' go to the system event log:
 //   hold <bytes> in <block bytes> <kind> ok                        all blocks allocated
 //   hold <bytes> in <block bytes> <kind> failed <blocks> <error>   a block could not be allocated: the
