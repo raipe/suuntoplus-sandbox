@@ -1,9 +1,11 @@
-// Calibration probe for how much memory an app can hold. In onLoad it allocates HOLD_BYTES (requested
-// bytes: blocks of BLOCK_BYTES and one smaller block for the rest) and keeps them until the app is
-// unloaded. It never asks for more, so the firmware always has what is left. Small blocks show the
-// watch's overhead per block, which large ones hide. BLOCK_KIND 'bytes' makes each block a Uint8Array
-// (a 12 B header, and an object besides); 'string' makes it a unique string (one request of its length
-// + 14 B, as measured on a watch), which costs the same in the watch's Duktape and the sandbox's.
+// Calibration probe for how much memory an app can hold. It allocates HOLD_BYTES (requested bytes: blocks
+// of BLOCK_BYTES and one smaller block for the rest) and keeps them until the app is unloaded: in onLoad
+// with HOLD_AT 'load', or at the 30th evaluate with 'menu' (in the start menu once it is built, unless
+// the exercise was started before). The arrays that keep the blocks are made at full size first, so that
+// only the blocks are allocated as the heap fills. It never asks for more, so the firmware always has
+// what is left. Small blocks show what the watch spends per block, which large ones hide. BLOCK_KIND
+// 'bytes' makes each block a Uint8Array (a 12 B header, and an object besides); 'string' makes it a
+// unique string, one request of its length + 14 B in both the watch's Duktape and the sandbox's.
 // Lines starting with 'p ' go to the system event log:
 //   hold <bytes> in <block bytes> <kind> ok                        all blocks allocated
 //   hold <bytes> in <block bytes> <kind> failed <blocks> <error>   a block could not be allocated: the
@@ -14,6 +16,8 @@
 var HOLD_BYTES = 61440;
 var BLOCK_BYTES = 4096;
 var BLOCK_KIND = 'bytes';
+var HOLD_AT = 'load';
+var MENU_EVALUATIONS = 30;
 var BUFFER_HEADER = 12;
 var STRING_HEADER = 14;
 var COUNTER_LENGTH = 6; // the digits that make each string unique: 100000 + its index
@@ -27,13 +31,18 @@ var log = function (s) {
   systemEvent('p ' + s);
 };
 
-var keep = function (block) {
-  var chunk = chunks[chunks.length - 1];
-  if (!chunk || chunk.length === CHUNK_LENGTH) {
-    chunk = [];
+// Makes the arrays for `count` blocks, filled with 0.
+var makeChunks = function (count) {
+  while (count > 0) {
+    var chunk = [];
+    for (var i = 0; i < CHUNK_LENGTH && i < count; i++) chunk.push(0);
     chunks.push(chunk);
+    count -= chunk.length;
   }
-  chunk.push(block);
+};
+
+var keep = function (block) {
+  chunks[Math.floor(held / CHUNK_LENGTH)][held % CHUNK_LENGTH] = block;
   held++;
 };
 
@@ -61,11 +70,13 @@ var blockMaker = function (bytes) {
 var hold = function () {
   var rest = HOLD_BYTES % BLOCK_BYTES;
   var full = (HOLD_BYTES - rest) / BLOCK_BYTES;
+  var hasRest = rest >= MIN_BLOCK_BYTES;
   var what = 'hold ' + HOLD_BYTES + ' in ' + BLOCK_BYTES + ' ' + BLOCK_KIND;
   try {
+    makeChunks(full + (hasRest ? 1 : 0));
     var fullBlock = blockMaker(BLOCK_BYTES);
     for (var i = 0; i < full; i++) keep(fullBlock());
-    if (rest >= MIN_BLOCK_BYTES) keep(blockMaker(rest)());
+    if (hasRest) keep(blockMaker(rest)());
     log(what + ' ok');
   } catch (e) {
     chunks = [];
@@ -75,7 +86,7 @@ var hold = function () {
 
 function onLoad(input, output) {
   output.step = 0;
-  hold();
+  if (HOLD_AT === 'load') hold();
 }
 
 function onExerciseStart(input, output) {
@@ -84,6 +95,7 @@ function onExerciseStart(input, output) {
 
 function evaluate(input, output) {
   evaluations++;
+  if (HOLD_AT === 'menu' && evaluations === MENU_EVALUATIONS) hold();
   if (evaluations % 60 === 0) {
     output.step = evaluations / 60;
     log('alive ' + output.step);
