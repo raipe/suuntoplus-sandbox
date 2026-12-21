@@ -6,7 +6,8 @@
 // heap fills. It never asks for more, so the firmware always has what is left. Small blocks show what
 // the watch spends per block, which large ones hide. BLOCK_KIND 'bytes' makes each block a Uint8Array
 // (a 12 B header, and an object besides); 'string' makes it a unique string, one request of its length
-// + 14 B in both the watch's Duktape and the sandbox's.
+// + 14 B in both the watch's Duktape and the sandbox's; 'object' makes it an object with three number
+// properties, HOLD_BYTES / BLOCK_BYTES of them, whose size the engine decides.
 // Lines starting with 'p ' go to the system event log:
 //   hold <bytes> in <block bytes> <kind> ok                        all blocks allocated
 //   hold <bytes> in <block bytes> <kind> failed <blocks> <error>   a block could not be allocated: the
@@ -57,6 +58,11 @@ var filler = function (length) {
 
 // A function that makes a block asking for `bytes`.
 var blockMaker = function (bytes) {
+  if (BLOCK_KIND === 'object') {
+    return function () {
+      return { i: held, a: 1, b: 2 };
+    };
+  }
   if (BLOCK_KIND !== 'string') {
     return function () {
       return new Uint8Array(bytes - BUFFER_HEADER);
@@ -71,7 +77,7 @@ var blockMaker = function (bytes) {
 var hold = function () {
   var rest = HOLD_BYTES % BLOCK_BYTES;
   var full = (HOLD_BYTES - rest) / BLOCK_BYTES;
-  var hasRest = rest >= MIN_BLOCK_BYTES;
+  var hasRest = BLOCK_KIND !== 'object' && rest >= MIN_BLOCK_BYTES;
   var what = 'hold ' + HOLD_BYTES + ' in ' + BLOCK_BYTES + ' ' + BLOCK_KIND;
   try {
     makeChunks(full + (hasRest ? 1 : 0));
