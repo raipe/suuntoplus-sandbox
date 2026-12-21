@@ -64,9 +64,13 @@ describe('command line', () => {
     );
   });
 
-  it('compares the highest peak with the Vertical budget', () => {
+  it('compares the highest watch use with the Vertical budget', () => {
     const r = run(fixture('counter'), '--ticks', '2');
-    assert.match(r.stdout, /Suunto Vertical, software 2\.50\.28: fits\n {2}highest peak [\d,]+ B; apps held up to 69,892 B/);
+    assert.match(
+      r.stdout,
+      /Suunto Vertical, software 2\.50\.28: fits\n {2}watch use [\d,]+ B: peak [\d,]+ B in \d+ blocks, 71 B more each/,
+    );
+    assert.match(r.stdout, /apps held up to 77,204 B there/);
     const json = (...args: string[]) => {
       const out = run(fixture('counter'), '--ticks', '2', '--json', '-', ...args);
       return JSON.parse(out.stdout) as { budget?: { verdict: string; highest: number } };

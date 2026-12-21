@@ -101,6 +101,8 @@ export interface Checkpoint {
   blocks: number;
   /** Highest bytes held at any moment since the previous checkpoint (garbage included). */
   peak: number;
+  /** Allocated blocks above the baseline when `peak` was reached. */
+  peakBlocks: number;
   /** Largest single allocation since the previous checkpoint, apart from the engine's own blocks. */
   largestRequest: number;
   /** Largest single allocation for one of the engine's own blocks (a value stack, the string table). */
@@ -270,7 +272,7 @@ export class App {
   private readonly missing = new Set<string>();
   private readonly checkpoints: Checkpoint[] = [];
   private readonly callbackStats: Record<string, CallbackStats> = {};
-  private window = { peak: 0, largestRequest: 0, largestEngineRequest: 0, allocations: 0 };
+  private window = { peak: 0, peakBlocks: 0, largestRequest: 0, largestEngineRequest: 0, allocations: 0 };
   private baselineWalk: HeapWalk = { live: 0, items: [] };
   private breakdownAtCheckpoints = false;
   private gcAfterScripts = false;
@@ -572,6 +574,7 @@ export class App {
       live: s.live - this.baseline,
       blocks: s.blocks - this.baselineBlocks,
       peak: Math.max(this.window.peak, s.live) - this.baseline,
+      peakBlocks: (this.window.peak >= s.live ? this.window.peakBlocks : s.blocks) - this.baselineBlocks,
       largestRequest: this.window.largestRequest,
       largestEngineRequest: this.window.largestEngineRequest,
       allocations: s.allocations - this.window.allocations,
@@ -583,7 +586,13 @@ export class App {
   }
 
   private startWindow(s: MemoryStats): void {
-    this.window = { peak: s.live, largestRequest: 0, largestEngineRequest: 0, allocations: s.allocations };
+    this.window = {
+      peak: s.live,
+      peakBlocks: s.blocks,
+      largestRequest: 0,
+      largestEngineRequest: 0,
+      allocations: s.allocations,
+    };
     this.engine.resetPeak();
   }
 
@@ -1106,7 +1115,10 @@ export class App {
   /** Folds the engine's peak window into the checkpoint window, then starts a new engine window. */
   private absorbPeak(): void {
     const s = this.engine.stats();
-    this.window.peak = Math.max(this.window.peak, s.peak);
+    if (s.peak > this.window.peak) {
+      this.window.peak = s.peak;
+      this.window.peakBlocks = s.peakBlocks;
+    }
     this.window.largestRequest = Math.max(this.window.largestRequest, s.largestRequest);
     this.window.largestEngineRequest = Math.max(this.window.largestEngineRequest, s.largestEngineRequest);
     this.engine.resetPeak();

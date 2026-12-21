@@ -5,7 +5,7 @@ import { parseArgs } from 'node:util';
 import type { JsValue } from './engine/engine.ts';
 import { App, type Checkpoint, type MemoryReport } from './runtime/app.ts';
 import { KIND_LABELS, type Breakdown, type BreakdownKind } from './runtime/breakdown.ts';
-import { budgetVerdict, VERTICAL_BUDGET, type BudgetVerdict, type WatchBudget } from './runtime/budget.ts';
+import { budgetVerdict, VERTICAL_BUDGET, watchUse, type BudgetVerdict, type WatchBudget } from './runtime/budget.ts';
 import { runDefaultScenario, runDefaultScenarioRealtime, type ScenarioResult } from './runtime/scenario.ts';
 import { readFea, type FeaPackage } from './runtime/fea.ts';
 import type { Peripheral } from './runtime/ble.ts';
@@ -76,15 +76,22 @@ function memoryLimitSummary({ refused, failed }: MemoryReport): string {
 }
 
 interface BudgetReport extends WatchBudget {
-  /** The highest peak above the baseline in the run. */
+  /** The highest watch use of a checkpoint's peak in the run. */
   highest: number;
+  /** That checkpoint's peak and its blocks then, above the baseline. */
+  peak: number;
+  peakBlocks: number;
   verdict: BudgetVerdict;
 }
 
-/** The run's highest peak against a watch's budget. */
+/** The run's highest watch use against a watch's budget. */
 function budgetReport(memory: MemoryReport, budget: WatchBudget): BudgetReport {
-  const highest = Math.max(0, ...memory.checkpoints.map((c) => c.peak));
-  return { ...budget, highest, verdict: budgetVerdict(highest, budget) };
+  const use = (c: Checkpoint) => watchUse(c.peak, c.peakBlocks, budget);
+  const top = memory.checkpoints.reduce<Checkpoint | undefined>((a, c) => (a && use(a) >= use(c) ? a : c), undefined);
+  const peak = top?.peak ?? 0;
+  const peakBlocks = top?.peakBlocks ?? 0;
+  const verdict = budgetVerdict(peak, peakBlocks, budget);
+  return { ...budget, highest: watchUse(peak, peakBlocks, budget), peak, peakBlocks, verdict };
 }
 
 function printBudget(b: BudgetReport): void {
@@ -92,12 +99,14 @@ function printBudget(b: BudgetReport): void {
   console.log(`
 ${b.watch}: ${verdict}`);
   console.log(
-    `  highest peak ${n(b.highest)} B; apps held up to ${n(b.held)} B there through an exercise, ` +
-      `and were unloaded from ${n(b.unloaded)} B`,
+    `  watch use ${n(b.highest)} B: peak ${n(b.peak)} B in ${n(b.peakBlocks)} blocks, ${b.blockBytes} B more each ` +
+      `on the watch`,
   );
+  console.log(`  apps held up to ${n(b.held)} B there through an exercise, and were unloaded from ${n(b.unloaded)} B`);
   if (b.verdict === 'fits') return;
+  const limit = b.held - b.blockBytes * b.peakBlocks;
   console.log('  The watch unloads an app that holds too much, without telling the user. The peak includes');
-  console.log(`  garbage a GC could free: --memory-limit ${b.held} shows whether the app runs in what was held.`);
+  console.log(`  garbage a GC could free: --memory-limit ${limit} shows whether the app runs in what was held.`);
 }
 
 /** What memory consists of after load, with the view open and at the last tick. */

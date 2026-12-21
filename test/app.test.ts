@@ -294,6 +294,16 @@ describe('App memory', () => {
     app.dispose();
   });
 
+  it('gives the blocks allocated when the peak was reached, freed ones included', async () => {
+    const app = await App.load(fixture('counter'));
+    const before = app.checkpoint('before').blocks;
+    app.engine.evaluate("(function () { var a = []; for (var i = 0; i < 100; i++) a.push('s' + (1000 + i)); })();");
+    const cp = app.checkpoint('after');
+    assert.ok(cp.blocks < before + 10, `${before} -> ${cp.blocks}`);
+    assert.ok(cp.peakBlocks >= before + 100, `peak blocks ${cp.peakBlocks}`);
+    app.dispose();
+  });
+
   it('shows growth in a leaking app and none in a steady one', async () => {
     const growth = async (name: string) => {
       const app = await App.load(fixture(name), name === 'counter' ? { inputs: { hr: 100 } } : {});

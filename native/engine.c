@@ -222,7 +222,7 @@ static void *raw_realloc(void *ptr, size_t req) {
 #endif
 
 static struct {
-  double live, peak, blocks, allocs, total, max_req, max_engine_req, refused, oversize, max_oversize, failed;
+  double live, peak, peak_blocks, blocks, allocs, total, max_req, max_engine_req, refused, oversize, max_oversize, failed;
   size_t limit;
   size_t block_limit; /* largest single block; 0 for none */
 } st;
@@ -246,12 +246,16 @@ static int engine_block(void *ptr) {
 
 static void reset_peak(void) {
   st.peak = st.live;
+  st.peak_blocks = st.blocks;
   st.max_req = 0;
   st.max_engine_req = 0;
 }
 
 static void note_grow(size_t req, int engine) {
-  if (st.live > st.peak) st.peak = st.live;
+  if (st.live > st.peak) {
+    st.peak = st.live;
+    st.peak_blocks = st.blocks;
+  }
   double *max = engine ? &st.max_engine_req : &st.max_req;
   if (req > *max) *max = (double) req;
   st.allocs++;
@@ -1008,9 +1012,9 @@ EXPORT void engine_set_limit(double limit) { st.limit = (size_t) limit; }
 
 EXPORT void engine_set_block_limit(double block_limit) { st.block_limit = (size_t) block_limit; }
 
-/* out[0..10]: live, peak, blocks, allocations, total allocated, largest request, attempts refused for the
+/* out[0..11]: live, peak, blocks, allocations, total allocated, largest request, attempts refused for the
  * heap limit, largest request for an engine block (see engine_block), attempts refused for the block limit,
- * the largest of those, requests that failed. */
+ * the largest of those, requests that failed, blocks allocated when the peak was reached. */
 EXPORT void engine_stats(double *out) {
   out[0] = st.live;
   out[1] = st.peak;
@@ -1023,6 +1027,7 @@ EXPORT void engine_stats(double *out) {
   out[8] = st.oversize;
   out[9] = st.max_oversize;
   out[10] = st.failed;
+  out[11] = st.peak_blocks;
 }
 
 /* ------------------------------------------------------------------------------------------------

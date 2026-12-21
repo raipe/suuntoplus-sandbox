@@ -16,10 +16,12 @@ getSummaryOutputs, and prints:
 - per callback and script (template scripts, timers, subscriptions): calls, errors, peak, largest block,
   largest engine block, allocations
 - growth per tick over the second half of the run (a leak indicator)
-- the highest peak against what apps could hold on a Suunto Vertical (software 2.50.28): fits, close to the
-  limit, or too big (the watch then unloads the app, without telling the user). Not shown with
-  `--memory-limit` or `--variant default`. The peak includes garbage a GC could free; for an app close to
-  the limit or over it, `--memory-limit 69892` shows whether it runs in what an app held there
+- the highest watch use against what apps could hold on a Suunto Vertical (software 2.50.28): fits, close
+  to the limit, or too big (the watch then unloads the app, without telling the user). Watch use is a
+  checkpoint's peak plus what the watch spends per block allocated then, beyond what the sandbox counts.
+  Not shown with `--memory-limit` or `--variant default`. The peak includes garbage a GC could free; for
+  an app close to the limit or over it, the report gives a `--memory-limit` that shows whether it runs in
+  what an app held there
 - outputs, trace/systemEvent output, resources the app read that had no value, and the watch functions the
   app called that are approximated or not simulated yet
 

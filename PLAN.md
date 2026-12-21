@@ -276,6 +276,11 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
      app's display glitched and the watch UI froze about 30 s later. The second, filled in the start menu,
      held. The 64 B Uint8Array fill in `onLoad`, as the start menu was being built, glitched the display.
      The probe now holds at the 30th `evaluate` with `HOLD_AT` 'menu'; the exercise must start after it.
+   - The CLI's verdict now counts blocks (2026-12-21): watch use = a checkpoint's peak + 71 B x the blocks
+     allocated at that peak (`peakBlocks`), the middle of 61-81 B, the range for which the probes' own
+     peaks and blocks separate held from failed. `VERTICAL_BUDGET` in these units: fits 71,720 (60 KB in
+     4 KB blocks), held 77,204 (65 KB), unloaded 79,764 (67.5 KB). The 32 KB string probe comes to 81,947,
+     too big; Sky Map to 57,745, fits.
    - Each fill that ran out kept failing requests of the firmware for about 3 s (2,048, 1,796, 1,104, 248,
      68 B and others, each 11 times) and then froze the watch, even after the probe freed its blocks.
 
