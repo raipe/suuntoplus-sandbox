@@ -10,9 +10,9 @@ Runs the app (a `.fea`, or `.dev` for device apps, as built by the SuuntoPlus Ed
 rendering), 60 seconds of evaluate, timers and subscriptions (`--ticks`), onExerciseEnd and
 getSummaryOutputs, and prints:
 
-- memory at checkpoints: bytes held after GC, the peak since the previous checkpoint, the largest single block
-  and the largest engine block (a value stack or the string table, which grow with what the engine does, such
-  as deep calls or `Array.prototype.join`)
+- memory at checkpoints: bytes and blocks held after GC, the peak since the previous checkpoint, the largest
+  single block and the largest engine block (a value stack or the string table, which grow with what the
+  engine does, such as deep calls or `Array.prototype.join`)
 - per callback and script (template scripts, timers, subscriptions): calls, errors, peak, largest block,
   largest engine block, allocations
 - growth per tick over the second half of the run (a leak indicator)

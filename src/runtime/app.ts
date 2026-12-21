@@ -97,6 +97,8 @@ export interface Checkpoint {
   label: string;
   /** Bytes the app holds after a full GC. */
   live: number;
+  /** Allocated blocks the app holds after a full GC. */
+  blocks: number;
   /** Highest bytes held at any moment since the previous checkpoint (garbage included). */
   peak: number;
   /** Largest single allocation since the previous checkpoint, apart from the engine's own blocks. */
@@ -242,6 +244,8 @@ export class App {
   private readonly appConn: Ble;
   /** Engine bytes before main.js; see MemoryReport.baseline. */
   baseline = 0;
+  /** Engine blocks before main.js. */
+  private baselineBlocks = 0;
 
   private readonly io: JsRef;
   private readonly inputIndex: Map<string, number>;
@@ -373,6 +377,7 @@ export class App {
       engine.gc();
       const s = engine.stats();
       app.baseline = s.live;
+      app.baselineBlocks = s.blocks;
       app.baselineWalk = engine.heapWalk();
       app.breakdownAtCheckpoints = options.breakdown ?? false;
       app.gcAfterScripts = options.gcAfterScripts ?? false;
@@ -565,6 +570,7 @@ export class App {
     const cp: Checkpoint = {
       label,
       live: s.live - this.baseline,
+      blocks: s.blocks - this.baselineBlocks,
       peak: Math.max(this.window.peak, s.live) - this.baseline,
       largestRequest: this.window.largestRequest,
       largestEngineRequest: this.window.largestEngineRequest,

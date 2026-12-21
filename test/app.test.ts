@@ -284,6 +284,16 @@ describe('App memory', () => {
     app.dispose();
   });
 
+  it('counts the blocks the app holds above the baseline', async () => {
+    const app = await App.load(fixture('counter'));
+    const before = app.checkpoint('before').blocks;
+    assert.ok(before > 0, `before ${before}`);
+    app.engine.evaluate("var kept = []; for (var i = 0; i < 100; i++) kept.push('s' + (1000 + i));");
+    const after = app.checkpoint('after').blocks;
+    assert.ok(after - before >= 100 && after - before < 110, `${before} -> ${after}`);
+    app.dispose();
+  });
+
   it('shows growth in a leaking app and none in a steady one', async () => {
     const growth = async (name: string) => {
       const app = await App.load(fixture(name), name === 'counter' ? { inputs: { hr: 100 } } : {});
