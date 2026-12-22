@@ -116,7 +116,7 @@ describe('views', () => {
         { out: [{ name: 'n' }] },
         { 't.xml': TEMPLATE },
       ),
-      { resources: { '/S': 5 }, canvasSize: 280 },
+      { resources: { '/S': 5 }, display: 'o' },
     );
     app.openView('t');
     assert.equal(app.openTemplate, 't.xml');
@@ -233,7 +233,7 @@ describe('views', () => {
       '<object><type>canvas</type><build>(c) =&gt; 1</build></object>' +
       "<userInput><pushButton><name>up</name><onClick>control('#g','REFRESH')</onClick></pushButton>" +
       '</userInput></uiView>';
-    const app = await App.load(pkg([], 'return function(){}', {}, { 't.xml': xml }), { canvasSize: 280 });
+    const app = await App.load(pkg([], 'return function(){}', {}, { 't.xml': xml }), { display: 'o' });
     app.openView('t');
     const [g, broken] = [app.ui.canvases[0]!, app.ui.canvases[1]];
     assert.equal(broken, undefined, 'a build that does not compile draws nothing');

@@ -36,6 +36,7 @@ import { StyleSheet } from './css.ts';
 import { describe, installNatives, type LogEntry, type LogKind, type NativeHost } from './natives.ts';
 import { normalizePath, Resources, type ResourceValue } from './resources.ts';
 import { AppStorage } from './storage.ts';
+import { findDisplay } from './displays.ts';
 import {
   arrowToFunction,
   templateEvals,
@@ -59,7 +60,10 @@ export interface AppOptions {
   memoryLimit?: number;
   /** Largest single allocation, in bytes; larger ones fail. As `EngineOptions.blockLimit`. */
   blockLimit?: number;
-  /** localStorage values, applied over data.jsn (objects as objects, other values as strings). */
+  /**
+   * localStorage values, applied over data.jsn (objects as objects, other values as strings). An error on a
+   * UI1 display, which has no localStorage.
+   */
   storage?: Record<string, unknown>;
   /** Initial input values by manifest name (default: from their resources, else 0). */
   inputs?: Record<string, JsValue>;
@@ -69,8 +73,11 @@ export interface AppOptions {
   startTime?: number;
   /** Local time's offset from UTC, in seconds (3600 for UTC+1), for /Dev/Time/LocalTime. Default 0. */
   utcOffset?: number;
-  /** Width and height of canvases given to build functions, in pixels. Default 466 (display q). */
-  canvasSize?: number;
+  /**
+   * Display ID of the watch (see DISPLAYS), default q. Its width is the width and height of canvases given to
+   * build functions. On a UI1 display (s, m, l) localStorage is not declared, and data.jsn is ignored.
+   */
+  display?: string;
   /** Add a breakdown by kind (see App.breakdown) to every checkpoint. */
   breakdown?: boolean;
   /**
@@ -273,7 +280,7 @@ export class App {
   private flushing = false;
   private timeMs = 0;
   private readonly startTime: number;
-  private canvasSize = 466;
+  private canvasSize = 0;
   private canvas: JsRef | undefined;
   /** The canvas a build function is drawing on, while it runs. */
   private drawing: CanvasDrawing | undefined;
@@ -340,11 +347,16 @@ export class App {
 
   /** Loads a .fea (file path, bytes, or a package from readFea) and runs main.js's top level. */
   static async load(source: string | Uint8Array | FeaPackage, options: AppOptions = {}): Promise<App> {
+    const display = findDisplay(options.display ?? 'q');
+    const hasStorage = display.ui === 2;
+    if (!hasStorage && Object.keys(options.storage ?? {}).length > 0) {
+      throw new Error(`display ${display.id} has no localStorage to put storage values in`);
+    }
     const pkg = await readSource(source);
     const engine = await Engine.create({ variant: options.variant ?? 'lowmem', blockLimit: options.blockLimit });
     try {
       const storage = new AppStorage();
-      if (pkg.data) storage.load(pkg.data);
+      if (hasStorage && pkg.data) storage.load(pkg.data);
       if (options.storage) storage.load(options.storage);
 
       const log: LogEntry[] = [];
@@ -369,7 +381,13 @@ export class App {
         format: (value, format) => app!.formatter.format(value, format)?.text,
         cssValue: (selector, property) => styleSheet.get(selector, property),
       };
-      installNatives({ engine, storage, files: pkg.files, host, log: (kind, text) => app!.addLog(kind, text) });
+      installNatives({
+        engine,
+        storage: hasStorage ? storage : undefined,
+        files: pkg.files,
+        host,
+        log: (kind, text) => app!.addLog(kind, text),
+      });
 
       // Outputs start without a value, as on the watch: no handler is called for them before the app sets them.
       const ioValues = [...(pkg.manifest.in ?? []).map(() => 0), ...(pkg.manifest.out ?? []).map(() => undefined)];
@@ -381,7 +399,7 @@ export class App {
       const startTime = options.startTime ?? DEFAULT_START_TIME;
       const peripheral = options.peripheral ?? new SimulatedPeripheral();
       app = new App(engine, pkg, storage, io, log, startTime, peripheral, formatter);
-      app.canvasSize = options.canvasSize ?? 466;
+      app.canvasSize = display.width;
       app.resources.set('/Settings/Unit/UnitsMode', formatter.unitSystem === 'imperial' ? 1 : 0);
       app.canvas = engine.evaluate(CANVAS_CONTEXT, { kind: 'expression', name: 'canvas', asRef: true }) as JsRef;
       app.installCanvas();

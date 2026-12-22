@@ -18,6 +18,8 @@
   time. Sessions with a real device can be recorded and replayed.
 - **Display state**: what a view asks its display to show (texts, styles, navigation, canvas drawing) is
   recorded, and values are formatted with named formats from a format spec.
+- **Displays**: apps run for a watch display, which sets the canvas size. On UI1 displays there is no
+  `localStorage`, as on the watch.
 - **Command**: `suuntoplus-sandbox app.fea` runs a default scenario, start menu included (`evaluate` runs
   there before `onExerciseStart`, as on the watch), and prints the report.
 - **TypeScript API**: `App` to load, drive and measure an app, and `Engine` for the engine underneath.

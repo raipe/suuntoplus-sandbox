@@ -57,7 +57,8 @@ export interface NativeHost {
 
 export interface NativeContext {
   engine: Engine;
-  storage: AppStorage;
+  /** Without it, localStorage is not declared. */
+  storage?: AppStorage;
   files: Map<string, Uint8Array>;
   host: NativeHost;
   log: (kind: LogKind, text: string) => void;
@@ -130,20 +131,21 @@ export function installNatives(ctx: NativeContext): void {
   engine.defineFunction(g, 'clearTimeout', clear);
   engine.defineFunction(g, 'clearInterval', clear);
 
-  // localStorage
-  const ls = newObject(engine);
-  engine.defineFunction(ls, 'getItem', (key) => storage.getItem(String(key)));
-  engine.defineFunction(ls, 'setItem', (key, value) => {
-    storage.setItem(String(key), value instanceof JsRef ? 'function' : String(value));
-    dropRefs([value]);
-  });
-  engine.defineFunction(ls, 'getObject', (key) => storage.getObject(String(key)));
-  engine.defineFunction(ls, 'setObject', (key, value) => {
-    storage.setObject(String(key), value);
-    dropRefs([value]);
-  });
-  engine.set(g, 'localStorage', ls);
-  ls.release();
+  if (storage) {
+    const ls = newObject(engine);
+    engine.defineFunction(ls, 'getItem', (key) => storage.getItem(String(key)));
+    engine.defineFunction(ls, 'setItem', (key, value) => {
+      storage.setItem(String(key), value instanceof JsRef ? 'function' : String(value));
+      dropRefs([value]);
+    });
+    engine.defineFunction(ls, 'getObject', (key) => storage.getObject(String(key)));
+    engine.defineFunction(ls, 'setObject', (key, value) => {
+      storage.setObject(String(key), value);
+      dropRefs([value]);
+    });
+    engine.set(g, 'localStorage', ls);
+    ls.release();
+  }
 
   // evalFile('{file_path}/extN.js'): compiles a package file as an expression and returns its value.
   engine.defineFunction(g, 'evalFile', (path) => {

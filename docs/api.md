@@ -23,7 +23,11 @@ app.dispose();
 - `App.load` takes a path, bytes, or a package from `readFea`. Options: `variant`, `memoryLimit` (app bytes
   above the baseline), `blockLimit` (as for `Engine.create`), `resources` (values or functions of the simulated
   time), `inputs`, `storage` (over `data.jsn`), `startTime` (for `/Dev/Time`), `utcOffset` (for
-  `/Dev/Time/LocalTime` and `/Dev/Time/LocalTime/Min`), `canvasSize`.
+  `/Dev/Time/LocalTime` and `/Dev/Time/LocalTime/Min`), `display`.
+- `display` is the watch's display ID, default `q`. It sets the canvas size, and whether the watch has app
+  settings: on the UI1 displays `s`, `m` and `l`, `localStorage` is not declared, `data.jsn` is ignored, and
+  `storage` values are an error. `DISPLAYS` lists the displays with their size and UI version; `findDisplay(id)`
+  returns one, and throws for an unknown ID.
 - `call(callback, eventId?)` runs a callback through the minified dispatcher, only if main.js implements it.
   Work it causes (subscriptions, `$.get` callbacks, events put to `/Zapp/{zapp_index}/Event`) runs after it.
 - `tick(seconds?)` advances the simulated clock to the next whole second: time-dependent resources, BLE events
