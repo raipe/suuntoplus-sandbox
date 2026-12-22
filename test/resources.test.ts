@@ -67,6 +67,15 @@ describe('resources', () => {
     app.dispose();
   });
 
+  it('battery level: 42 % unless given', async () => {
+    const byDefault = await load([], '');
+    assert.equal(byDefault.resources.get('/Device/Power/BatteryLevel', 0), 42);
+    byDefault.dispose();
+    const given = await load([], '', {}, { resources: { '/Device/Power/BatteryLevel': 80 } });
+    assert.equal(given.resources.get('/Device/Power/BatteryLevel', 0), 80);
+    given.dispose();
+  });
+
   it('$.get returns true and passes the value to its callback after the script', async () => {
     const app = await load(
       ['onLoad'],
