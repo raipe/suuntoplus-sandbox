@@ -192,6 +192,15 @@ interface View {
   subscriptions: Set<number>;
 }
 
+/** onButtonEvent's targetData for each pushButton event. */
+const BUTTON_EVENT_CODES: Readonly<Record<string, number>> = {
+  onLongPressStart: 0,
+  onLongPressCancel: 1,
+  onLongPressFull: 2,
+  onLongPress: 3,
+  onClick: 4,
+};
+
 /**
  * Drawing context for canvas build functions: the drawing state as properties, and measureText. The
  * drawing methods are native (see installCanvas): they record the calls in app.ui.canvases.
@@ -535,11 +544,23 @@ export class App {
     return result;
   }
 
-  /** Runs a button handler of the open view, such as ("up", "onClick"). Returns false if there is none. */
+  /**
+   * Runs the open view's handlers for a button event, such as ("up", "onClick"): the button's
+   * onButtonEvent(target, targetData), then the event's own handler, unless onButtonEvent closed or
+   * replaced the view. targetData is the event's code; target is undefined, as its value on the watch is
+   * not known. Returns false if there is neither handler.
+   */
   pressButton(button: string, event = 'onClick'): boolean {
     const view = this.view;
-    const detail = `${button} ${event}`;
-    return view ? this.runHandlers(view, 'button', `${view.file} ${detail}`, { detail }) > 0 : false;
+    if (!view) return false;
+    const run = (name: string, args?: JsValue[]) => {
+      const detail = `${button} ${name}`;
+      return this.runHandlers(view, 'button', `${view.file} ${detail}`, { detail, args }) > 0;
+    };
+    const code = BUTTON_EVENT_CODES[event];
+    const common = code !== undefined && run('onButtonEvent', [undefined, code]);
+    if (this.view !== view) return common;
+    return run(event) || common;
   }
 
   /** Closes the open view: runs onDeactivate, drops the view's subscriptions and compiled scripts. */
@@ -748,17 +769,17 @@ export class App {
   }
 
   /**
-   * Calls the view's handlers of `kind` (and `detail`, if given) under `label`, with `thisArg` as their
-   * `this`; returns how many.
+   * Calls the view's handlers of `kind` (and `detail`, if given) under `label`, with `args`, and
+   * `thisArg` as their `this`; returns how many.
    */
   private runHandlers(
     view: View,
     kind: ScriptKind,
     label: string,
-    { detail, thisArg }: { detail?: string; thisArg?: JsValue } = {},
+    { detail, args = [], thisArg }: { detail?: string; args?: JsValue[]; thisArg?: JsValue } = {},
   ): number {
     const handlers = view.handlers.filter((h) => h.kind === kind && (detail === undefined || h.detail === detail));
-    for (const h of handlers) this.guarded(label, () => this.engine.call(h.fn, [], { thisArg }));
+    for (const h of handlers) this.guarded(label, () => this.engine.call(h.fn, args, { thisArg }));
     return handlers.length;
   }
 
@@ -775,7 +796,7 @@ export class App {
   private loadView(view: View, scripts: TemplateScript[]): void {
     const file = view.file;
     let pieces: { label: string; source: string; keep: (fn: JsRef) => void }[] = [];
-    const body = (source: string) => `(function () {\n${source}\n})`;
+    const body = (source: string, params = '') => `(function (${params}) {\n${source}\n})`;
     const addArrow = (label: string, source: string, keep: (fn: JsRef) => void) => {
       try {
         pieces.push({ label, source: arrowToFunction(source), keep });
@@ -787,7 +808,8 @@ export class App {
       if (s.kind === 'onActivate' || s.kind === 'onDeactivate' || s.kind === 'button') {
         const label = s.kind === 'button' ? `${file} ${s.detail}` : `${file} ${s.kind}`;
         const keep = (fn: JsRef) => view.handlers.push({ kind: s.kind, detail: s.detail, fn });
-        pieces.push({ label, source: body(s.source), keep });
+        const params = s.kind === 'button' && s.detail?.endsWith(' onButtonEvent') ? 'target, targetData' : '';
+        pieces.push({ label, source: body(s.source, params), keep });
       }
       if (s.kind === 'build') {
         const build: View['builds'][number] = { id: s.id };

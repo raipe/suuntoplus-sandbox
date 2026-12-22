@@ -275,6 +275,43 @@ describe('views', () => {
     app.dispose();
   });
 
+  it("runs a button's onButtonEvent with the event's code just before the event's own handler", async () => {
+    const xml =
+      "<uiView><userInput><pushButton><name>up</name><onClick>trace('click', typeof targetData)</onClick>" +
+      "<onButtonEvent>trace('event', target, targetData)</onButtonEvent></pushButton>" +
+      "<pushButton><name>down</name><onClick>trace('down')</onClick></pushButton></userInput></uiView>";
+    const app = await App.load(pkg([], 'return function(){}', {}, { 't.xml': xml }));
+    app.openView('t');
+    for (const event of ['onLongPressStart', 'onLongPressCancel', 'onLongPressFull', 'onLongPress', 'onClick']) {
+      assert.equal(app.pressButton('up', event), true, event);
+    }
+    assert.equal(app.pressButton('down'), true);
+    assert.equal(app.pressButton('down', 'onLongPress'), false);
+    assert.deepEqual(traces(app), [
+      't.xml up onButtonEvent: event undefined 0',
+      't.xml up onButtonEvent: event undefined 1',
+      't.xml up onButtonEvent: event undefined 2',
+      't.xml up onButtonEvent: event undefined 3',
+      't.xml up onButtonEvent: event undefined 4',
+      't.xml up onClick: click undefined',
+      't.xml down onClick: down',
+    ]);
+    app.dispose();
+  });
+
+  it('does not run the specific handler of a view that onButtonEvent replaced', async () => {
+    const xml =
+      "<uiView><userInput><pushButton><name>up</name><onButtonEvent>unload('_cm')</onButtonEvent>" +
+      "<onClick>trace('click')</onClick></pushButton></userInput></uiView>";
+    const app = await App.load(
+      pkg(['getUserInterface'], "return function(){return {template:'t'}}", {}, { 't.xml': xml }),
+    );
+    app.openView('t');
+    assert.equal(app.pressButton('up'), true);
+    assert.deepEqual(app.log.filter((e) => e.kind === 'trace' || e.kind === 'error'), []);
+    app.dispose();
+  });
+
   it('runs onLoad as a strict function per load, whose scope the other view scripts share', async () => {
     const xml =
       "<uiView><onLoad>trace('load', typeof this, typeof arguments, typeof n);var n = 1;" +

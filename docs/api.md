@@ -14,7 +14,7 @@ app.call('onExerciseStart');
 app.openUserInterface();     // getUserInterface, then its template's scripts: onLoad, onActivate, canvas
                              // builds, outputFormat scripts
 for (let t = 0; t < 60; t++) app.tick(); // one second: resources, evaluate, timers, subscriptions
-app.pressButton('up');       // the view's onClick handler
+app.pressButton('up');       // the view's onButtonEvent and onClick handlers
 app.resources.set('/Activity/Current/Speed', 4.1);
 console.log(app.outputs(), app.checkpoint('steady'), app.memory().callbacks.evaluate);
 app.dispose();
@@ -33,6 +33,8 @@ app.dispose();
   value. `exerciseResources()` gives values for common resources: a steady run.
   `setInput`/`getInput`/`getOutput`/`outputs()` use manifest names. `app.storage` is the localStorage.
 - `openView(template)`, `pressButton(name, event?)`, `closeView()` run template scripts without rendering.
+  `pressButton` runs the button's `onButtonEvent(target, targetData)` with the event's code as `targetData`
+  (`target` is `undefined`), then the event's own handler, and returns whether there was either.
   `openUserInterface()` calls `getUserInterface` and opens the template it names (an error is logged if the
   package has none by that name), and returns its result.
   Each load of a view runs its `onLoad` as a new strict function whose variables the view's other scripts
