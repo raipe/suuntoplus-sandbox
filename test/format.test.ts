@@ -83,11 +83,41 @@ describe('formats', () => {
     assert.deepEqual(metric.format(125, "time mm\\'ss"), { text: "02'05" });
     // 2026-12-10T14:37:00Z: the time of day, not the hours since 1970.
     assert.deepEqual(metric.format(1796913420, 'time HH:mm'), { text: '14:37' });
-    assert.deepEqual(metric.format(1796913420, 'time hh:mm'), { text: '14:37' });
+    assert.deepEqual(metric.format(1796913420, 'time hh:mm'), { text: '02:37' });
     assert.deepEqual(metric.format(7500, 'duration HH:mm'), { text: '02:05' });
     assert.deepEqual(metric.format(90000, 'duration h:mm'), { text: '25:00' }, 'a duration is not wrapped');
     assert.equal(metric.format(1, 'No_Such'), undefined);
     assert.equal(metric.format('x', 'Test_Count'), undefined);
+  });
+
+  it('formats dates with time token formats', () => {
+    const thursday = Date.UTC(2026, 11, 3, 23, 59) / 1000;
+    const formatted = (format: string) => metric.format(thursday, format)?.text;
+    assert.equal(formatted('time ddd'), 'Thu');
+    assert.equal(formatted('time dddd'), 'Thursday');
+    assert.equal(formatted('time d MMM'), '3 Dec');
+    assert.equal(formatted('time dd MMMM yyyy'), '03 December 2026');
+    assert.equal(formatted('time d.M.yy HH:mm'), '3.12.26 23:59');
+    assert.equal(metric.format(Date.UTC(2026, 0, 5) / 1000, 'time yyyy-MM-dd')?.text, '2026-01-05');
+  });
+
+  it('formats 12-hour, 24-hour and settings-dependent time tokens', () => {
+    const at = (hour: number, format: string, formatter = metric) =>
+      formatter.format(Date.UTC(2026, 11, 3, hour, 5, 9) / 1000, format)?.text;
+    assert.equal(at(0, 'time h:mm tt'), '12:05 AM');
+    assert.equal(at(9, 'time hh:mm tt'), '09:05 AM');
+    assert.equal(at(12, 'time h:mm tt'), '12:05 PM');
+    assert.equal(at(23, 'time h:mm tt'), '11:05 PM');
+    assert.equal(at(0, 'time H:mm'), '0:05');
+    assert.equal(at(14, 'time ?h:mm'), '14:05');
+    assert.equal(at(9, 'time ?hh:mm'), '09:05');
+    assert.equal(at(14, 'time ?tt'), '', 'no AM/PM on a 24-hour clock');
+    assert.equal(at(14, 'time ?D'), '3.12.');
+    assert.equal(at(14, 'time ?DD'), '3.12.2026');
+    assert.equal(at(14, 'time ?D', imperial), '12/3');
+    assert.equal(at(14, 'time ?DD', imperial), '12/3/2026');
+    assert.equal(at(14, 'time mm'), '05', 'minutes of the hour');
+    assert.equal(at(14, 'time ss'), '09', 'seconds of the minute');
   });
 
   it('converts units, leaving pairs it does not know', () => {

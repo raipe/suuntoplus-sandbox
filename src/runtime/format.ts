@@ -15,14 +15,25 @@
 // pair convert() does not know, or of different kinds, is left unconverted.
 //
 // Patterns: h, m, s (hh, mm, ss padded to two digits), f (tenths of a second); the largest unit holds the
-// whole value (hours are not wrapped at 24). "?" marks a time of day (the value is taken modulo a day);
-// "!" ("inclusive value") is accepted and has no further effect here. Other characters are literal.
+// whole value (hours are not wrapped at 24). "!" ("inclusive value") is accepted and has no further effect
+// here. Other characters are literal.
+//
+// A pattern with "?" shows a time of day and date, the value being seconds since 1970 in the time zone shown:
+//   H, HH                 hours, 24-hour clock
+//   h, hh, tt             hours, 12-hour clock, and AM or PM
+//   ?h, ?hh, ?tt          the same by the clock setting, always 24-hour here: hours 0-23, and nothing for ?tt
+//   m, mm, s, ss, f       minutes of the hour, seconds of the minute, tenths
+//   d, dd, ddd, dddd      day of the month, day of the week (Thu, Thursday)
+//   M, MM, MMM, MMMM      month (12, 12, Dec, December)
+//   yy, yyyy              year
+//   ?D, ?DD               date without and with the year: 3.12. and 3.12.2026, or imperial 12/3 and 12/3/2026
+// Names are in English.
 //
 // Limits are inclusive and compared with the value's magnitude; a value beyond the last range uses the
 // last range; durations are truncated, numbers rounded.
 // Also: "keyValue 0=Metric!|1=Imperial!" (a trailing "!" is dropped) and token formats on a value in
-// seconds: "time HH:mm" is a time of day (as "?"), "duration mm'ss" a duration. In these, H is the same
-// as h: hours of a 24-hour clock.
+// seconds: "time HH:mm" is a time of day (with or without "?"), "duration mm'ss" a duration, where H is the
+// same as h.
 import type { JsValue } from '../engine/engine.ts';
 
 export type UnitSystem = 'metric' | 'imperial';
@@ -154,13 +165,67 @@ function unitLabel(unit: string): string {
 
 // ---- patterns ----
 
-/** Formats seconds with a pattern such as "!h:mm'ss", "mm'ss.f" or "?h:mm". */
-export function formatPattern(seconds: number, pattern: string): string {
-  const timeOfDay = pattern.includes('?');
-  const tokens = pattern.replace(/[!?]/g, '').match(/h+|m+|s+|f+|[^hmsf]+/g) ?? [];
-  const negative = !timeOfDay && seconds < 0;
-  const total = timeOfDay ? ((seconds % 86400) + 86400) % 86400 : Math.abs(seconds);
-  const tenths = Math.floor(total * 10 + 1e-6);
+function formatDateToken(date: Date, token: string): string {
+  const name = (options: Intl.DateTimeFormatOptions) =>
+    date.toLocaleDateString('en-US', { ...options, timeZone: 'UTC' });
+  const padded = (value: number) => String(value).padStart(token.length, '0');
+  const style = token.length === 3 ? 'short' : 'long';
+  if (token[0] === 'y') return token.length > 2 ? String(date.getUTCFullYear()) : name({ year: '2-digit' });
+  if (token[0] === 'M') return token.length > 2 ? name({ month: style }) : padded(date.getUTCMonth() + 1);
+  return token.length > 2 ? name({ weekday: style }) : padded(date.getUTCDate());
+}
+
+const CLOCK_TOKENS = /\?D{1,2}|\?h{1,2}|\??tt|([hHmsfdMy])\1*|[^?!thHmsfdMy]+|./g;
+
+/** Formats seconds since 1970 as a time of day and date, with a pattern such as "HH:mm", "h:mm tt" or "d MMM". */
+function formatClock(seconds: number, pattern: string, unitSystem: UnitSystem): string {
+  const date = new Date(Math.round(seconds * 1000));
+  const hours = date.getUTCHours();
+  const day = date.getUTCDate();
+  const month = date.getUTCMonth() + 1;
+  const dayAndMonth = unitSystem === 'metric' ? `${day}.${month}.` : `${month}/${day}`;
+  const formatToken = (token: string): string => {
+    const padded = (value: number) => String(value).padStart(token.replace('?', '').length, '0');
+    switch (token) {
+      case '?D':
+        return dayAndMonth;
+      case '?DD':
+        return `${dayAndMonth}${unitSystem === 'metric' ? '' : '/'}${date.getUTCFullYear()}`;
+      case 'tt':
+        return hours < 12 ? 'AM' : 'PM';
+      case '?tt':
+      case '?':
+      case '!':
+        return '';
+    }
+    switch (token[0]) {
+      case '?':
+      case 'H':
+        return padded(hours);
+      case 'h':
+        return padded(hours % 12 || 12);
+      case 'm':
+        return padded(date.getUTCMinutes());
+      case 's':
+        return padded(date.getUTCSeconds());
+      case 'f':
+        return String(Math.floor(date.getUTCMilliseconds() / 100));
+      case 'd':
+      case 'M':
+      case 'y':
+        return formatDateToken(date, token);
+      default:
+        return token;
+    }
+  };
+  return pattern.replace(CLOCK_TOKENS, (token) => formatToken(token));
+}
+
+/** Formats seconds with a pattern such as "!h:mm'ss", "mm'ss.f" or "?h:mm"; `unitSystem` is for ?D and ?DD. */
+export function formatPattern(seconds: number, pattern: string, unitSystem: UnitSystem = 'metric'): string {
+  if (pattern.includes('?')) return formatClock(seconds, pattern, unitSystem);
+  const tokens = pattern.replace(/!/g, '').match(/([hmsf])\1*|[^hmsf]+/g) ?? [];
+  const tenths = Math.floor(Math.abs(seconds) * 10 + 1e-6);
   const secs = Math.floor(tenths / 10);
   const has = (c: string) => tokens.some((t) => t[0] === c);
   const hours = Math.floor(secs / 3600);
@@ -174,7 +239,7 @@ export function formatPattern(seconds: number, pattern: string): string {
       return t[0] === 'f' ? String(v) : String(v).padStart(t.length, '0');
     })
     .join('');
-  return negative ? `-${out}` : out;
+  return seconds < 0 ? `-${out}` : out;
 }
 
 // ---- formatting ----
@@ -217,8 +282,13 @@ export class Formatter {
     if (f.startsWith('keyValue ')) return this.formatKeyValue(value, f.slice(9));
     const token = /^(time|duration)\s+(.+)$/.exec(f);
     if (token && typeof value === 'number' && Number.isFinite(value)) {
-      const pattern = token[2]!.replace(/\\'/g, "'").replace(/H/g, 'h');
-      return { text: formatPattern(value, token[1] === 'time' ? `?${pattern}` : pattern) };
+      const pattern = token[2]!.replace(/\\'/g, "'");
+      return {
+        text:
+          token[1] === 'time'
+            ? formatClock(value, pattern, this.unitSystem)
+            : formatPattern(value, pattern.replace(/H/g, 'h')),
+      };
     }
     return undefined;
   }
@@ -233,7 +303,7 @@ export class Formatter {
       // rangeValue gives seconds, or seconds per distance for a pace; other time units convert to seconds.
       const seconds = chosen.unit && UNITS[chosen.unit]?.dim === 'time' ? convert(v, chosen.unit, 's') : v;
       const paceUnit = chosen.unit && PACE[chosen.unit] ? unitLabel(chosen.unit) : undefined;
-      return withUnit(formatPattern(seconds, chosen.pattern), paceUnit);
+      return withUnit(formatPattern(seconds, chosen.pattern, this.unitSystem), paceUnit);
     }
     const unit = chosen.unit ?? f.inputUnit;
     return withUnit(roundText(v, chosen.decimals ?? 0, chosen.signed ?? false), unit ? unitLabel(unit) : undefined);
