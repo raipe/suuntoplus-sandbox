@@ -54,13 +54,27 @@ const FAILED_REQUEST_PATCHES = [['alloc', 'size'], ['realloc', 'newsize'], ['rea
   },
 );
 
+// Counts strings (native/engine.c): flags the allocation of a string's block, and reports its free.
+const STRING_PATCHES = [
+  [
+    '\t\tres = (duk_hstring *) DUK_ALLOC(heap, sizeof(duk_hstring) + blen + 1);\n',
+    '\t\tsandbox_string_next = 1;\n\t\tres = (duk_hstring *) DUK_ALLOC(heap, sizeof(duk_hstring) + blen + 1);\n' +
+      '\t\tsandbox_string_next = 0;\n',
+  ],
+  [
+    '#endif\n\tDUK_FREE(heap, (void *) h);\n}\n\nDUK_INTERNAL void duk_heap_free_heaphdr_raw',
+    '#endif\n\tsandbox_string_freed();\n\tDUK_FREE(heap, (void *) h);\n}\n\n' +
+      'DUK_INTERNAL void duk_heap_free_heaphdr_raw',
+  ],
+];
+
 /** Variant name -> text spliced into duk_config.h at its override marker, and [old, new] edits of duktape.c. */
 const VARIANTS = {
   lowmem: {
     overrides: readFileSync(join(ROOT, 'native', 'config', 'lowmem.h'), 'utf8'),
-    patches: [...REGEXP_PATCHES, ...VALSTACK_PATCHES, ...FAILED_REQUEST_PATCHES],
+    patches: [...REGEXP_PATCHES, ...VALSTACK_PATCHES, ...FAILED_REQUEST_PATCHES, ...STRING_PATCHES],
   },
-  default: { overrides: '', patches: [...REGEXP_PATCHES, ...FAILED_REQUEST_PATCHES] },
+  default: { overrides: '', patches: [...REGEXP_PATCHES, ...FAILED_REQUEST_PATCHES, ...STRING_PATCHES] },
 };
 
 /** Copies Duktape's `file` into `dir` with each [old, new] edit applied; throws unless each old text occurs once. */

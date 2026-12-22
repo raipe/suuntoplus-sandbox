@@ -291,6 +291,30 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
    - Each fill that ran out kept failing requests of the firmware for about 3 s (2,048, 1,796, 1,104, 248,
      68 B and others, each 11 times) and then froze the watch, even after the probe freed its blocks.
 
+   Probed on 2026-12-22 with objects and 56 B strings (`BLOCK_KIND` 'object': `{ i, a, b }`, 2 blocks and
+   ~80 B each in the sandbox; peaks and blocks as the CLI measures them):
+
+   | Held | Peak | Blocks (strings) | On the watch |
+   |---|---|---|---|
+   | 300 objects | 28,565 | 699 (35) | held, 2.5 min of exercise with Maps opened |
+   | 340 objects | 31,749 | 779 (35) | held, 3 min of exercise with Maps opened |
+   | 400 objects | 36,549 | 899 (35) | held in the start menu (`JsTotMem 132392/133120`), unloaded as the exercise started; the app showed a black screen |
+   | 600 strings of 56 B | 36,323 at 500 | 600 (536) | ran out after 500 in the start menu, froze |
+
+   - **Strings cost more than other blocks.** At 67 B per block, 340 objects come to 83,942, far above
+     what failed. 56 B strings failed where 64 B ones did (500 against 465-497), so the cost is not a
+     size class that 64 B requests just miss (56 B + an 8 B header would fit 64 B). The sandbox now counts
+     strings (a patch in Duktape's string allocation and free), and the fit over all 13 watch runs is
+     76 B per string and 61 B per other block: the most held (79,991, the 1 KB strings) 927 B above the
+     least that failed (79,064, 67.5 KB in 4 KB blocks). Pairs within 1.5 KB of that: 74-83 B per string
+     with 45-62 B per other block. Why the watch spends that much per block is not known.
+   - **An unload after the exercise started shows a black screen** where the app was.
+   - On the watch a string asks for its length + 13 B: the last failed requests were 63 B for 64 B blocks
+     and 55 B for 56 B blocks. The sandbox asks for 14 B more than the length.
+   - `VERTICAL_BUDGET`: 76 B per string, 61 B per other block, fits 71,060 (60 KB in 4 KB blocks), held
+     79,991, unloaded 79,064. 340 objects and the 1 KB strings come out close to the limit, 400 objects and
+     the 56 B strings too big; Sky Map 56,220 (349 blocks, 131 strings), fits.
+
    Ideas: ask Suunto about a way to read the script heap (`JsTotMem` is logged at least sometimes); the
    firmware's `JSalloc` log lines when an app runs out of memory, compared with the sandbox's largest
    request.

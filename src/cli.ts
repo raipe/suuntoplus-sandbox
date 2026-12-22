@@ -78,20 +78,23 @@ function memoryLimitSummary({ refused, failed }: MemoryReport): string {
 interface BudgetReport extends WatchBudget {
   /** The highest watch use of a checkpoint's peak in the run. */
   highest: number;
-  /** That checkpoint's peak and its blocks then, above the baseline. */
+  /** That checkpoint's peak and its blocks and strings then, above the baseline. */
   peak: number;
   peakBlocks: number;
+  peakStrings: number;
   verdict: BudgetVerdict;
 }
 
 /** The run's highest watch use against a watch's budget. */
 function budgetReport(memory: MemoryReport, budget: WatchBudget): BudgetReport {
-  const use = (c: Checkpoint) => watchUse(c.peak, c.peakBlocks, budget);
+  const use = (c: Checkpoint) => watchUse(c.peak, c.peakBlocks, c.peakStrings, budget);
   const top = memory.checkpoints.reduce<Checkpoint | undefined>((a, c) => (a && use(a) >= use(c) ? a : c), undefined);
   const peak = top?.peak ?? 0;
   const peakBlocks = top?.peakBlocks ?? 0;
-  const verdict = budgetVerdict(peak, peakBlocks, budget);
-  return { ...budget, highest: watchUse(peak, peakBlocks, budget), peak, peakBlocks, verdict };
+  const peakStrings = top?.peakStrings ?? 0;
+  const verdict = budgetVerdict(peak, peakBlocks, peakStrings, budget);
+  const highest = watchUse(peak, peakBlocks, peakStrings, budget);
+  return { ...budget, highest, peak, peakBlocks, peakStrings, verdict };
 }
 
 function printBudget(b: BudgetReport): void {
@@ -99,15 +102,15 @@ function printBudget(b: BudgetReport): void {
   console.log(`
 ${b.watch}: ${verdict}`);
   console.log(
-    `  watch use ${n(b.highest)} B: peak ${n(b.peak)} B in ${n(b.peakBlocks)} blocks, ${b.blockBytes} B more each ` +
-      `on the watch`,
+    `  watch use ${n(b.highest)} B: peak ${n(b.peak)} B in ${n(b.peakBlocks)} blocks, ${n(b.peakStrings)} of them ` +
+      `strings; the watch spends ${b.stringBytes} B more per string, ${b.blockBytes} B per other block`,
   );
   const overlap = b.unloaded <= b.held ? " (the firmware's own use varies)" : '';
   console.log(
     `  apps held up to ${n(b.held)} B there through an exercise, and were unloaded from ${n(b.unloaded)} B${overlap}`,
   );
   if (b.verdict === 'fits') return;
-  const limit = b.held - b.blockBytes * b.peakBlocks;
+  const limit = b.held - (b.highest - b.peak);
   console.log('  The watch unloads an app that holds too much, without telling the user. The peak includes');
   console.log(`  garbage a GC could free: --memory-limit ${limit} shows whether the app runs in what was held.`);
 }

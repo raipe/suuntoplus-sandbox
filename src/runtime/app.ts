@@ -99,10 +99,14 @@ export interface Checkpoint {
   live: number;
   /** Allocated blocks the app holds after a full GC. */
   blocks: number;
+  /** Of those blocks, strings. */
+  strings: number;
   /** Highest bytes held at any moment since the previous checkpoint (garbage included). */
   peak: number;
   /** Allocated blocks above the baseline when `peak` was reached. */
   peakBlocks: number;
+  /** Of those blocks, strings. */
+  peakStrings: number;
   /** Largest single allocation since the previous checkpoint, apart from the engine's own blocks. */
   largestRequest: number;
   /** Largest single allocation for one of the engine's own blocks (a value stack, the string table). */
@@ -246,8 +250,9 @@ export class App {
   private readonly appConn: Ble;
   /** Engine bytes before main.js; see MemoryReport.baseline. */
   baseline = 0;
-  /** Engine blocks before main.js. */
+  /** Engine blocks and strings before main.js. */
   private baselineBlocks = 0;
+  private baselineStrings = 0;
 
   private readonly io: JsRef;
   private readonly inputIndex: Map<string, number>;
@@ -272,7 +277,14 @@ export class App {
   private readonly missing = new Set<string>();
   private readonly checkpoints: Checkpoint[] = [];
   private readonly callbackStats: Record<string, CallbackStats> = {};
-  private window = { peak: 0, peakBlocks: 0, largestRequest: 0, largestEngineRequest: 0, allocations: 0 };
+  private window = {
+    peak: 0,
+    peakBlocks: 0,
+    peakStrings: 0,
+    largestRequest: 0,
+    largestEngineRequest: 0,
+    allocations: 0,
+  };
   private baselineWalk: HeapWalk = { live: 0, items: [] };
   private breakdownAtCheckpoints = false;
   private gcAfterScripts = false;
@@ -380,6 +392,7 @@ export class App {
       const s = engine.stats();
       app.baseline = s.live;
       app.baselineBlocks = s.blocks;
+      app.baselineStrings = s.strings;
       app.baselineWalk = engine.heapWalk();
       app.breakdownAtCheckpoints = options.breakdown ?? false;
       app.gcAfterScripts = options.gcAfterScripts ?? false;
@@ -573,8 +586,10 @@ export class App {
       label,
       live: s.live - this.baseline,
       blocks: s.blocks - this.baselineBlocks,
+      strings: s.strings - this.baselineStrings,
       peak: Math.max(this.window.peak, s.live) - this.baseline,
       peakBlocks: (this.window.peak >= s.live ? this.window.peakBlocks : s.blocks) - this.baselineBlocks,
+      peakStrings: (this.window.peak >= s.live ? this.window.peakStrings : s.strings) - this.baselineStrings,
       largestRequest: this.window.largestRequest,
       largestEngineRequest: this.window.largestEngineRequest,
       allocations: s.allocations - this.window.allocations,
@@ -589,6 +604,7 @@ export class App {
     this.window = {
       peak: s.live,
       peakBlocks: s.blocks,
+      peakStrings: s.strings,
       largestRequest: 0,
       largestEngineRequest: 0,
       allocations: s.allocations,
@@ -1118,6 +1134,7 @@ export class App {
     if (s.peak > this.window.peak) {
       this.window.peak = s.peak;
       this.window.peakBlocks = s.peakBlocks;
+      this.window.peakStrings = s.peakStrings;
     }
     this.window.largestRequest = Math.max(this.window.largestRequest, s.largestRequest);
     this.window.largestEngineRequest = Math.max(this.window.largestEngineRequest, s.largestEngineRequest);

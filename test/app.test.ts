@@ -304,6 +304,20 @@ describe('App memory', () => {
     app.dispose();
   });
 
+  it('counts the strings among the blocks, at the checkpoint and at the peak', async () => {
+    const app = await App.load(fixture('counter'));
+    const before = app.checkpoint('before');
+    app.engine.evaluate("var kept = []; for (var i = 0; i < 50; i++) kept.push('k' + (1000 + i));");
+    app.engine.evaluate("(function () { var a = []; for (var i = 0; i < 100; i++) a.push('t' + (1000 + i)); })();");
+    app.engine.evaluate('var objects = []; for (var i = 0; i < 50; i++) objects.push({ i: i });');
+    const cp = app.checkpoint('after');
+    const kept = cp.strings - before.strings;
+    assert.ok(kept >= 50 && kept < 60, `strings kept ${kept}`);
+    assert.ok(cp.peakStrings >= cp.strings + 100 - 10, `strings at the peak ${cp.peakStrings}`);
+    assert.ok(cp.blocks - before.blocks >= kept + 100, `blocks ${before.blocks} -> ${cp.blocks}`);
+    app.dispose();
+  });
+
   it('shows growth in a leaking app and none in a steady one', async () => {
     const growth = async (name: string) => {
       const app = await App.load(fixture(name), name === 'counter' ? { inputs: { hr: 100 } } : {});

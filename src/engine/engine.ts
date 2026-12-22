@@ -50,6 +50,10 @@ export interface MemoryStats {
   peak: number;
   /** Allocated blocks when `peak` was reached. */
   peakBlocks: number;
+  /** Strings allocated, each one block. */
+  strings: number;
+  /** Strings allocated when `peak` was reached. */
+  peakStrings: number;
   /** Allocated blocks. */
   blocks: number;
   /** Allocations and growing reallocations since the heap was created. */
@@ -185,7 +189,7 @@ const AS_REF = 1;
 const STRICT = 2;
 const KIND: Record<SourceKind, number> = { program: 0, functionBody: 1, expression: 2 };
 /** Number of doubles engine_stats writes. */
-const STATS_SLOTS = 12;
+const STATS_SLOTS = 14;
 const encoder = new TextEncoder();
 
 export class Engine {
@@ -367,6 +371,8 @@ export class Engine {
       live: f[0]!,
       peak: f[1]!,
       peakBlocks: f[11]!,
+      strings: f[12]!,
+      peakStrings: f[13]!,
       blocks: f[2]!,
       allocations: f[3]!,
       allocatedTotal: f[4]!,

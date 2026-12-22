@@ -18,7 +18,8 @@ getSummaryOutputs, and prints:
 - growth per tick over the second half of the run (a leak indicator)
 - the highest watch use against what apps could hold on a Suunto Vertical (software 2.50.28): fits, close
   to the limit, or too big (the watch then unloads the app, without telling the user). Watch use is a
-  checkpoint's peak plus what the watch spends per block allocated then, beyond what the sandbox counts.
+  checkpoint's peak plus what the watch spends per string and per other block allocated then, beyond what
+  the sandbox counts.
   Not shown with `--memory-limit` or `--variant default`. The peak includes garbage a GC could free; for
   an app close to the limit or over it, the report gives a `--memory-limit` that shows whether it runs in
   what an app held there
