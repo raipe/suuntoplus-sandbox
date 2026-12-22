@@ -34,6 +34,9 @@ Resources have no value unless given. `--resource <path=value>` sets one; `--exe
 ones to a steady run (heart rate, speed, distance, duration, altitude, activity, location), and `--resource`
 values replace those.
 
+`--display <id>` runs the app for a watch display (default `q`). Give the one the package was built for: the
+package does not tell. On the UI1 displays `s`, `m` and `l` there is no `localStorage`, as on the watch.
+
 ## BLE devices
 
 Device apps talk to a simulated peripheral by default. To use a real one, install the optional

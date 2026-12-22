@@ -5,6 +5,7 @@ import { parseArgs } from 'node:util';
 import type { JsValue } from './engine/engine.ts';
 import { App, type Checkpoint, type MemoryReport } from './runtime/app.ts';
 import { KIND_LABELS, type Breakdown, type BreakdownKind } from './runtime/breakdown.ts';
+import { findDisplay } from './runtime/displays.ts';
 import { budgetVerdict, VERTICAL_BUDGET, watchUse, type BudgetVerdict, type WatchBudget } from './runtime/budget.ts';
 import { runDefaultScenario, runDefaultScenarioRealtime, type ScenarioResult } from './runtime/scenario.ts';
 import { readFea, type FeaPackage } from './runtime/fea.ts';
@@ -25,6 +26,7 @@ Options:
   --ticks <n>            seconds of exercise (evaluate calls), default 60
   --menu-ticks <n>       seconds in the start menu before the exercise starts (evaluate calls), default 10
   --variant <name>       engine build: lowmem (default, closest to the watch) or default
+  --display <id>         watch display to simulate: s, m, l, n, o or q (default)
   --memory-limit <bytes> fail allocations above this many app bytes (exit code 1 if any fail)
   --block-limit <bytes>  fail single allocations larger than this (exit code 1 if any fail); default 4096
                          (the watch's) for lowmem, none for default; 0 for none
@@ -162,6 +164,7 @@ async function main(): Promise<number> {
         ticks: { type: 'string' },
         'menu-ticks': { type: 'string' },
         variant: { type: 'string' },
+        display: { type: 'string' },
         'memory-limit': { type: 'string' },
         'block-limit': { type: 'string' },
         input: { type: 'string', multiple: true },
@@ -191,6 +194,14 @@ async function main(): Promise<number> {
   if (variant !== 'lowmem' && variant !== 'default') {
     console.error(`unknown --variant "${variant}"`);
     return 2;
+  }
+  if (o.display !== undefined) {
+    try {
+      findDisplay(o.display);
+    } catch (e) {
+      console.error(`--display: ${(e as Error).message}`);
+      return 2;
+    }
   }
   const ticks = o.ticks === undefined ? 60 : Number(o.ticks);
   const memoryLimit = o['memory-limit'] === undefined ? undefined : Number(o['memory-limit']);
@@ -270,6 +281,7 @@ async function main(): Promise<number> {
     app = await App.load(pkg, {
       peripheral,
       variant,
+      display: o.display,
       memoryLimit,
       blockLimit,
       inputs: pairs(o.input, 'input'),

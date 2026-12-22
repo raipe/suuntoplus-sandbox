@@ -46,6 +46,21 @@ describe('command line', () => {
     assert.match(replaced.stdout, /maxHr=142/);
   });
 
+  it('runs an app for the display given', () => {
+    const ui1 = run(fixture('counter'), '--ticks', '2', '--display', 'l');
+    assert.equal(ui1.status, 1, 'counter uses localStorage without checking HAS_SETTINGS');
+    assert.match(ui1.stdout, /ReferenceError/);
+    assert.equal(run(fixture('counter'), '--ticks', '2', '--display', 'o').status, 0);
+
+    const unknown = run(fixture('counter'), '--display', 'x');
+    assert.equal(unknown.status, 2);
+    assert.match(unknown.stderr, /unknown display "x"/);
+
+    const storage = run(fixture('counter'), '--display', 'l', '--storage', 'visits=1');
+    assert.equal(storage.status, 2);
+    assert.match(storage.stderr, /display l has no localStorage/);
+  });
+
   it('writes JSON to stdout', () => {
     const r = run(fixture('leaky'), '--ticks', '20', '--json', '-');
     assert.equal(r.status, 0, r.stderr);
