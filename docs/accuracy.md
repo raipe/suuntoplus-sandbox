@@ -47,7 +47,9 @@ on the watch, so the sandbox is built from what can be observed:
   watch's: MTU, timing and how a device is chosen differ. With webbluetooth 7.1.1, a real device that goes
   away (switched off, out of range) is not noticed: its notifications stop, but the app gets no 101 and no
   reconnect follows, so its recordings never contain a disconnect. A patched webbluetooth-rs, not yet
-  released, reports both; with it, Windows reported the 101 about 10 s after the device went away.
+  released, reports both; with it, Windows reported the 101 about 10 s after the device went away. When
+  the user disables an app in the start menu, the watch calls its `onExerciseEnd` with no exercise
+  started; the sandbox has no scenario for that.
 - **Assumed for BLE**: a connect keeps searching until a device is found; two search parameters must both
   match; registrations and enabled notifications survive a reconnect; failed reconnect attempts are not shown
   to the app.

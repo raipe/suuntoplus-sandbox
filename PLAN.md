@@ -330,6 +330,26 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
    until 109. With webbluetooth-rs patched (see Decisions), the battery test worked: 101 about 10 s after
    the last notification, 100 when the battery went back in, notifications again (now the
    `hr-disconnect-trace.json` fixture).
+7. **First release** (open). Browser check done 2026-12-22: the built package (`dist/`) loaded as ES modules
+   from a local server in headless Edge ran the engine, `counter` and `leaky` in both variants with the
+   same baseline, peak, blocks, strings, outputs and verdict as Node, and `hrdevice.dev` against the
+   `hr-trace.json` replay (`con=1, hr=61`, as the CLI test). Web Bluetooth with a real device was not
+   tried in a browser. Can wait until after the release: the package's `"private": true`, publishing.
+8. **Duktape 2.1.1 engine** (later). The watch runs Duktape 2.1.1, the sandbox 2.7.0. Memory on the watch
+   has two parts: what Duktape asks for (how many blocks and their sizes: object layouts, property tables,
+   string headers, bytecode, growth steps), which depends on its version and build options, and what
+   Suunto's allocator spends on each block beyond that, which does not. The fitted costs (76 B per string,
+   61 B per other block, milestone 5) lump the two together, and hold only for what was measured:
+   strings, Uint8Arrays and small objects. A 2.1.1 variant built with the low-memory options would ask
+   for what the watch's Duktape asks for, as far as the options match:
+   - compare request sizes with the watch's: a string should ask for its length + 13 B (2.7.0: + 14), and
+     the `JSalloc:` sizes of failed requests in the system event logs give more;
+   - refit the cost per block against 2.1.1's requests: if it is then one figure for strings and objects
+     alike, that is the allocator's;
+   - count functions, arrays and bytecode at 2.1.1's sizes, which no probe has measured.
+   Work: `native/engine.c` reads Duktape internals that changed after 2.1.1 (`ms_running`, the value
+   stack, the string table); its patches (RegExp, value stack, failed requests, strings) need porting, and
+   2.1.1's configure tooling is older. Answers the "Engine fidelity" open question.
 
 ## Decisions
 
