@@ -83,7 +83,7 @@ describe('command line', () => {
     const r = run(fixture('counter'), '--ticks', '2');
     assert.match(
       r.stdout,
-      /Suunto Vertical, software 2\.50\.28: fits\n {2}watch use [\d,]+ B: peak [\d,]+ B in \d+ blocks, \d+ of them strings/,
+      /Suunto Vertical: fits\n {2}watch use [\d,]+ B: peak [\d,]+ B in \d+ blocks, \d+ of them strings/,
     );
     assert.match(r.stdout, /76 B more per string, 61 B per other block/);
     assert.match(r.stdout, /apps held up to 79,991 B there/);

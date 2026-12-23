@@ -4,7 +4,7 @@
 // watch use of a probe that held a known amount on the watch, or that the watch unloaded.
 
 export interface WatchBudget {
-  /** The watch and the software version the budget was measured on. */
+  /** The watch the budget was measured on. */
   watch: string;
   /** What the watch spends per string beyond what the sandbox counts. */
   stringBytes: number;
@@ -22,11 +22,11 @@ export interface WatchBudget {
 }
 
 /**
- * On a Vertical, probes held 60-65 KB in 4,096 B blocks, 61 KB in 1,024 B strings, 20-28 KB in 64 B
- * strings and 300-340 objects. These costs leave the most held least above the least that failed: 927 B.
+ * On a Vertical with software 2.50.28, probes held 60-65 KB in 4,096 B blocks, 61 KB in 1,024 B strings, 20-28 KB
+ * in 64 B strings and 300-340 objects. These costs leave the most held least above the least that failed: 927 B.
  */
 export const VERTICAL_BUDGET: WatchBudget = {
-  watch: 'Suunto Vertical, software 2.50.28',
+  watch: 'Suunto Vertical',
   stringBytes: 76,
   blockBytes: 61,
   fits: 71_060,
