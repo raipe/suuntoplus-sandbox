@@ -80,8 +80,9 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
    the report lists the resources an app read without a value instead).
 4. **Memory detail** (done 2026-12-06): heap walk in the engine (every string, object and buffer, with its
    bytes and a description; compiled code tagged with its source and place); breakdown above the baseline
-   by kind and by source, with the largest items (`App.breakdown`, `--breakdown`); `--gc-after-callbacks`
-   for the lower bound of peaks. Not done: churn per tick, a budget mode.
+   by kind and by source, with the largest items (`App.breakdown`, `--breakdown`); a GC
+   after every callback for the lower bound of peaks (the default since 2026-12-23). Not done: churn per
+   tick, a budget mode.
 5. **Calibration** (open): no way yet to measure an app's memory on a watch. Tried on 2026-12-06 with a
    probe app (since removed):
    - Apps cannot read the memory pool resources (`/Ui/Script/MemoryPool/*`, `/Ui/MemoryPool/*`): `$.get` on
@@ -179,7 +180,7 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
    | B | 5,536 | 5,536-5,568; fails 5,600-5,632 | 5,664 | 5,661 |
    | C | 22,728 | 22,728-22,888; fails 22,920-22,984 | 23,016 | 22,972 |
 
-   - **GC timing does not change where an app fails.** `--gc-after-callbacks` gave the same results: a failed
+   - **GC timing does not change where an app fails.** A GC after every callback gave the same results: a failed
      allocation first runs an emergency GC, which frees what a GC after each callback would have. It changes
      the peaks reported, not the memory an app needs. Fragmentation could change this; the sandbox has none.
    - **Failure is not monotonic in the limit.** A lower limit makes the emergency GC run earlier, and an
@@ -483,7 +484,8 @@ Findings to follow up:
 - **GC timing matters.** App B holds 2.7 KB, but evaluate's peak climbs to 7.0 KB because garbage from
   each tick waits for Duktape's voluntary GC; with a GC after every callback it stays at 4.1 KB. Whether the
   firmware runs one is unknown (milestone 5). It changes the peak, not where an app runs out of memory
-  (milestone 5, 2026-12-16).
+  (milestone 5, 2026-12-16). Since 2026-12-23 the sandbox runs one by default: closed views and other
+  cyclic garbage had made an app that runs on the watch look too big.
 - **Array.prototype.join grows the value stack.** `new Array(2001).join('x')` left ~16 KB held after the call:
   Duktape's value stack grew and is only shrunk by a mark-and-sweep GC. Joining large arrays may cost
   apps far more than the result string. Found while writing a calibration app. On the watch joining more than 400 elements fails outright

@@ -10,12 +10,23 @@ const run = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], {
 
 describe('command line', () => {
   it('prints a breakdown with --breakdown', () => {
-    const r = run(fixture('counter'), '--ticks', '3', '--breakdown', '--gc-after-callbacks');
+    const r = run(fixture('counter'), '--ticks', '3', '--breakdown');
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /What the app holds/);
     assert.match(r.stdout, /function code/);
     assert.match(r.stdout, /Functions by source \(tick 3\): main\.js/);
     assert.match(r.stdout, /Largest items \(tick 3\):/);
+  });
+
+  it('leaves garbage to the engine with --no-gc-after-callbacks', () => {
+    const evaluatePeak = (...options: string[]) => {
+      const r = run(fixture('cyclic'), '--ticks', '10', ...options);
+      assert.equal(r.status, 0, r.stderr);
+      return Number(/evaluate\s+\d+\s+0\s+([\d,]+)/.exec(r.stdout)![1]!.replaceAll(',', ''));
+    };
+    const collected = evaluatePeak();
+    const waits = evaluatePeak('--no-gc-after-callbacks');
+    assert.ok(collected < waits, `peak with GC ${collected}, without ${waits}`);
   });
 
   it('prints a memory report', () => {
@@ -118,7 +129,7 @@ describe('command line', () => {
   });
 
   it('exits 0 when every refused attempt is recovered by a GC', () => {
-    const r = run(fixture('cyclic'), '--ticks', '30', '--memory-limit', '3000');
+    const r = run(fixture('cyclic'), '--ticks', '30', '--memory-limit', '3000', '--no-gc-after-callbacks');
     assert.equal(r.status, 0, r.stdout);
     assert.match(r.stdout, /Memory limit 3,000 B: no request failed; [\d,]+ attempts refused, each recovered after a GC/);
   });

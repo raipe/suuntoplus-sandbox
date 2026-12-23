@@ -36,7 +36,8 @@ Options:
                          --resource values replace them
   --storage <key=value>  localStorage value over data.jsn (JSON, or else a string); repeatable
   --breakdown            show what the memory consists of (by kind, by source, largest items)
-  --gc-after-callbacks   run a full GC after every callback, as the watch might (lower peaks)
+  --no-gc-after-callbacks  leave garbage to the engine's own GC, as the watch might (higher peaks); without
+                         this, a full GC runs after every callback
   --ble-device <name|id> run against a real BLE device ("any": the first that matches the app's search),
                          in real time: --ticks are seconds; Ctrl+C ends early (needs: npm install webbluetooth)
   --ble-service <uuid>   declare a service the app registers (repeatable); UUIDs found in the app are declared too
@@ -173,7 +174,7 @@ async function main(): Promise<number> {
         storage: { type: 'string', multiple: true },
         json: { type: 'string' },
         breakdown: { type: 'boolean' },
-        'gc-after-callbacks': { type: 'boolean' },
+        'no-gc-after-callbacks': { type: 'boolean' },
         'ble-device': { type: 'string' },
         'ble-service': { type: 'string', multiple: true },
         record: { type: 'string' },
@@ -288,7 +289,7 @@ async function main(): Promise<number> {
       resources: { ...(o['exercise-resources'] ? exerciseResources() : {}), ...pairs(o.resource, 'resource') },
       storage: pairs(o.storage, 'storage'),
       breakdown: o.breakdown ?? false,
-      gcAfterScripts: o['gc-after-callbacks'] ?? false,
+      gcAfterScripts: !o['no-gc-after-callbacks'],
     });
   } catch (e) {
     console.error(`cannot load ${file}: ${(e as Error).message}`);

@@ -60,7 +60,9 @@ app.dispose();
   package.
 - `breakdown(top?)` tells what the app holds now: bytes and allocated blocks by kind,
   function bytes by source, the largest items.
-  With `breakdown: true` every checkpoint has one. `gcAfterScripts: true` runs a full GC after every script.
+  With `breakdown: true` every checkpoint has one.
+- `gcAfterScripts` (option, default true) runs a full GC after every script. With `false`, garbage waits for the
+  engine's own GC and can raise peaks.
 - `checkpoint(label)` and `memory()` give the figures the command prints. `app.log` has trace/systemEvent
   output, script errors and calls to functions that are approximated or not simulated.
 - `memoryUse()` gives the bytes, blocks and strings held now, garbage included, and at the `peak` since the

@@ -80,5 +80,10 @@ Largest items (tick 30):
 ```
 
 Functions are named by where their code was compiled from and their place in it (function 3 is the third
-function in the minified source). `--gc-after-callbacks` runs a full GC after every callback: whether the
-watch does is not known, so running with and without it gives the range for peaks.
+function in the minified source).
+
+## Garbage collection
+
+A full GC runs after every callback, so that peaks show what the app needs. Whether the watch does the same is
+not known. `--no-gc-after-callbacks` leaves garbage to the engine's own GC; running with and without it gives the
+range for peaks.

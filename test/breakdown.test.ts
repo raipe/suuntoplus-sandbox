@@ -154,7 +154,7 @@ describe('gcAfterScripts', () => {
   it('collects garbage between callbacks, so it does not raise later peaks', async () => {
     // Each call leaves self-referencing garbage that only a mark-and-sweep GC frees.
     const body = 'return function(){for(var i=0;i<50;i++){var o={b:new Uint8Array(100)};o.self=o}}';
-    const run = async (gcAfterScripts: boolean) => {
+    const run = async (gcAfterScripts?: boolean) => {
       const app = await App.load(pkg(['evaluate'], body), { gcAfterScripts });
       app.tick(5);
       const peak = app.memory().callbacks.evaluate!.maxPeak;
@@ -164,5 +164,6 @@ describe('gcAfterScripts', () => {
     const waits = await run(false);
     const collected = await run(true);
     assert.ok(collected < waits, `peak with GC ${collected}, without ${waits}`);
+    assert.equal(await run(), collected, 'the default');
   });
 });

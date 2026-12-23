@@ -81,9 +81,9 @@ export interface AppOptions {
   /** Add a breakdown by kind (see App.breakdown) to every checkpoint. */
   breakdown?: boolean;
   /**
-   * Run a full GC after every callback and other script (timer, subscription, ...), as the watch might.
-   * Default false: garbage waits for Duktape's own GC, which can raise peaks. Whether the watch collects
-   * between callbacks is not known; running both ways gives the range.
+   * Run a full GC after every callback and other script (timer, subscription, ...). Default true: peaks
+   * then show what the app needs. With false, garbage waits for Duktape's own GC, which can raise peaks.
+   * Whether the watch collects between callbacks is not known; running both ways gives the range.
    */
   gcAfterScripts?: boolean;
   /** The BLE device behind appConn. Default: a SimulatedPeripheral (see App.ble). */
@@ -320,7 +320,7 @@ export class App {
   private highest: MemoryAmount = { bytes: 0, blocks: 0, strings: 0 };
   private baselineWalk: HeapWalk = { live: 0, blocks: 0, items: [] };
   private breakdownAtCheckpoints = false;
-  private gcAfterScripts = false;
+  private gcAfterScripts = true;
 
   private constructor(
     engine: Engine,
@@ -440,7 +440,7 @@ export class App {
       app.baselineStrings = s.strings;
       app.baselineWalk = engine.heapWalk();
       app.breakdownAtCheckpoints = options.breakdown ?? false;
-      app.gcAfterScripts = options.gcAfterScripts ?? false;
+      app.gcAfterScripts = options.gcAfterScripts ?? true;
       app.highest = { bytes: s.live, blocks: s.blocks, strings: s.strings };
       app.startWindow(s);
       if (options.memoryLimit !== undefined) engine.setHeapLimit(app.baseline + options.memoryLimit);
