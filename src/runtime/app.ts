@@ -99,6 +99,20 @@ export interface AppOptions {
   css?: readonly string[];
 }
 
+export interface MemoryAmount {
+  bytes: number;
+  /** Allocated blocks. */
+  blocks: number;
+  /** Of those blocks, strings. */
+  strings: number;
+}
+
+/** What the app holds now, garbage included. All figures are above the baseline. */
+export interface MemoryUse extends MemoryAmount {
+  /** At the moment most bytes were held since the baseline, compiling main.js included. */
+  peak: MemoryAmount;
+}
+
 /** Memory at a checkpoint. All byte figures are above the baseline. */
 export interface Checkpoint {
   label: string;
@@ -302,6 +316,8 @@ export class App {
     largestEngineRequest: 0,
     allocations: 0,
   };
+  /** Engine figures when most bytes were held since the baseline, up to the last absorbPeak(). */
+  private highest: MemoryAmount = { bytes: 0, blocks: 0, strings: 0 };
   private baselineWalk: HeapWalk = { live: 0, items: [] };
   private breakdownAtCheckpoints = false;
   private gcAfterScripts = false;
@@ -425,6 +441,7 @@ export class App {
       app.baselineWalk = engine.heapWalk();
       app.breakdownAtCheckpoints = options.breakdown ?? false;
       app.gcAfterScripts = options.gcAfterScripts ?? false;
+      app.highest = { bytes: s.live, blocks: s.blocks, strings: s.strings };
       app.startWindow(s);
       if (options.memoryLimit !== undefined) engine.setHeapLimit(app.baseline + options.memoryLimit);
 
@@ -661,6 +678,25 @@ export class App {
     this.absorbPeak();
     this.engine.gc();
     return computeBreakdown(this.baselineWalk, this.engine.heapWalk(), top);
+  }
+
+  /** What the app holds now and held at its peak. Runs no GC and changes no other figure. */
+  memoryUse(): MemoryUse {
+    const s = this.engine.stats();
+    const aboveBaseline = ({ bytes, blocks, strings }: MemoryAmount): MemoryAmount => ({
+      bytes: bytes - this.baseline,
+      blocks: blocks - this.baselineBlocks,
+      strings: strings - this.baselineStrings,
+    });
+    return {
+      ...aboveBaseline({ bytes: s.live, blocks: s.blocks, strings: s.strings }),
+      peak: aboveBaseline(this.highestWith(s)),
+    };
+  }
+
+  private highestWith(s: MemoryStats): MemoryAmount {
+    if (s.peak <= this.highest.bytes) return this.highest;
+    return { bytes: s.peak, blocks: s.peakBlocks, strings: s.peakStrings };
   }
 
   memory(): MemoryReport {
@@ -1178,6 +1214,7 @@ export class App {
       this.window.peakBlocks = s.peakBlocks;
       this.window.peakStrings = s.peakStrings;
     }
+    this.highest = this.highestWith(s);
     this.window.largestRequest = Math.max(this.window.largestRequest, s.largestRequest);
     this.window.largestEngineRequest = Math.max(this.window.largestEngineRequest, s.largestEngineRequest);
     this.engine.resetPeak();

@@ -22,7 +22,9 @@ export {
   type AppOptions,
   type CallbackStats,
   type Checkpoint,
+  type MemoryAmount,
   type MemoryReport,
+  type MemoryUse,
 } from './runtime/app.ts';
 export {
   CALLBACKS,

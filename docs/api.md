@@ -62,6 +62,8 @@ app.dispose();
   With `breakdown: true` every checkpoint has one. `gcAfterScripts: true` runs a full GC after every script.
 - `checkpoint(label)` and `memory()` give the figures the command prints. `app.log` has trace/systemEvent
   output, script errors and calls to functions that are approximated or not simulated.
+- `memoryUse()` gives the bytes, blocks and strings held now, garbage included, and at the `peak` since the
+  baseline, without running a GC. Each is a triple for `watchUse`.
 - `ble` is the simulated peripheral behind `appConn` (the default): `ble.notify(charId, bytes)` sends a
   notification (106) if the app has enabled them (`ble.notifying(charId)`), `ble.writes` lists what the app
   wrote, `ble.disconnect({ stayAway })` and `ble.comeBack()` take the device away and back, and

@@ -318,6 +318,32 @@ describe('App memory', () => {
     app.dispose();
   });
 
+  it('gives memory use as a checkpoint does, without a GC', async () => {
+    const app = await App.load(fixture('counter'));
+    app.checkpoint('before');
+    app.engine.evaluate(
+      "(function () { var a = []; a.push(a); for (var i = 0; i < 100; i++) a.push('s' + (1000 + i)); })();",
+    );
+    const use = app.memoryUse();
+    assert.deepEqual(app.memoryUse(), use, 'asking changes nothing');
+    const cp = app.checkpoint('after');
+    assert.ok(use.bytes > cp.live, 'the cycle is still held: no GC was run');
+    assert.deepEqual(use.peak, { bytes: cp.peak, blocks: cp.peakBlocks, strings: cp.peakStrings });
+    const { bytes, blocks, strings } = app.memoryUse();
+    assert.deepEqual({ bytes, blocks, strings }, { bytes: cp.live, blocks: cp.blocks, strings: cp.strings });
+    app.dispose();
+  });
+
+  it('keeps the highest memory use over checkpoints and breakdowns', async () => {
+    const app = await App.load(fixture('counter'));
+    app.engine.evaluate('(function () { return new Uint8Array(4000).length; })();');
+    const { peak } = app.memoryUse();
+    app.checkpoint('a');
+    app.breakdown();
+    assert.deepEqual(app.memoryUse().peak, peak);
+    app.dispose();
+  });
+
   it('shows growth in a leaking app and none in a steady one', async () => {
     const growth = async (name: string) => {
       const app = await App.load(fixture(name), name === 'counter' ? { inputs: { hr: 100 } } : {});
