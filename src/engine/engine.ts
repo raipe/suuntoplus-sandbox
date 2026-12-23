@@ -115,6 +115,8 @@ export interface HeapItem {
   kind: HeapItemKind;
   /** Bytes its allocations take (struct, property table, data). */
   bytes: number;
+  /** The number of those allocations. */
+  blocks: number;
   /** The serial number of its allocation: never reused, so it tells new items from old ones. */
   id: number;
   /** A hint: a string's text, a function's name, an object's first keys, ... */
@@ -123,9 +125,10 @@ export interface HeapItem {
   source?: string;
 }
 
-/** Everything in the heap. `live` minus the items' bytes is the engine's own blocks. */
+/** Everything in the heap. `live` and `blocks` minus the items' are the engine's own blocks. */
 export interface HeapWalk {
   live: number;
+  blocks: number;
   items: HeapItem[];
 }
 
@@ -397,12 +400,14 @@ export class Engine {
     try {
       const raw = JSON.parse(this.m.UTF8ToString(ptr)) as {
         live: number;
-        items: [number, number, number, string, string?][];
+        blocks: number;
+        items: [number, number, number, number, string, string?][];
       };
       return {
         live: raw.live,
-        items: raw.items.map(([k, bytes, id, description, source]) =>
-          ({ kind: HEAP_KINDS[k]!, bytes, id, description, ...(source === undefined ? {} : { source }) }),
+        blocks: raw.blocks,
+        items: raw.items.map(([k, bytes, blocks, id, description, source]) =>
+          ({ kind: HEAP_KINDS[k]!, bytes, blocks, id, description, ...(source === undefined ? {} : { source }) }),
         ),
       };
     } finally {

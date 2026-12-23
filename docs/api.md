@@ -58,7 +58,8 @@ app.dispose();
   directly.
 - `css` (option) are the display's CSS texts, in the order they apply, for `getStyle`. No CSS is included in this
   package.
-- `breakdown(top?)` tells what the app holds now: bytes by kind, function bytes by source, the largest items.
+- `breakdown(top?)` tells what the app holds now: bytes and allocated blocks by kind,
+  function bytes by source, the largest items.
   With `breakdown: true` every checkpoint has one. `gcAfterScripts: true` runs a full GC after every script.
 - `checkpoint(label)` and `memory()` give the figures the command prints. `app.log` has trace/systemEvent
   output, script errors and calls to functions that are approximated or not simulated.

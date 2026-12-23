@@ -1049,14 +1049,14 @@ EXPORT void engine_stats(double *out) {
  * Heap walk: every string, object and buffer in the heap, with the bytes its allocations take.
  *
  * Result (JSON, C memory; the host frees it with engine_free):
- *   {"live": <bytes>, "items": [[kind, bytes, id, "description"(, "source")], ...]}
+ *   {"live": <bytes>, "blocks": <count>, "items": [[kind, bytes, blocks, id, "description"(, "source")], ...]}
  * kind: 0 string, 1 object, 2 array, 3 function, 4 code (a compiled function's bytecode and constants,
  * shared by its closures), 5 native function, 6 scope, 7 buffer, 8 thread (value stack, call stack).
  * id is the serial number of the item's allocation (see raw_serial): never reused, so the host can tell
  * new items from old.
  * source, for functions and code: what the code was compiled from (main.js, t.xml onLoad, ...).
- * Bytes are what Duktape asked the allocator for; "live" minus their sum is the engine's own blocks
- * (heap struct, string table).
+ * Bytes are what Duktape asked the allocator for, and an item's blocks are its allocations; "live" and
+ * "blocks" minus their sums are the engine's own blocks (heap struct, string table).
  *
  * The walk reads Duktape's structures directly and allocates nothing in the Duktape heap, so it cannot
  * trigger a GC. It borrows the mark-and-sweep REACHABLE flag to note buffers already counted (code, and
@@ -1148,10 +1148,10 @@ static void compiled_function(bytes_t *b, duk_heap *heap, duk_hcompfunc *f, cons
 }
 
 /* Starts an item; `block` is the start of its allocation, which gives its id. */
-static void item(bytes_t *b, int kind, size_t bytes, const void *block) {
+static void item(bytes_t *b, int kind, size_t bytes, size_t blocks, const void *block) {
   char tmp[64];
-  int n = snprintf(tmp, sizeof(tmp), "%s[%d,%lu,%lu,\"", b->len > 1 && b->data[b->len - 1] != '[' ? "," : "", kind,
-                   (unsigned long) bytes, (unsigned long) raw_serial(block));
+  int n = snprintf(tmp, sizeof(tmp), "%s[%d,%lu,%lu,%lu,\"", b->len > 1 && b->data[b->len - 1] != '[' ? "," : "", kind,
+                   (unsigned long) bytes, (unsigned long) blocks, (unsigned long) raw_serial(block));
   b_put(b, tmp, (size_t) n);
 }
 
@@ -1173,6 +1173,11 @@ static size_t buffer_bytes(duk_hbuffer *h) {
   return sizeof(duk_hbuffer_fixed) + size;
 }
 
+/* A dynamic buffer's data is a block of its own. */
+static size_t buffer_blocks(duk_hbuffer *h) {
+  return DUK_HBUFFER_HAS_DYNAMIC(h) && !DUK_HBUFFER_HAS_EXTERNAL(h) && DUK_HBUFFER_GET_SIZE(h) > 0 ? 2 : 1;
+}
+
 static size_t object_struct_size(duk_hobject *o) {
   if (DUK_HOBJECT_IS_ARRAY(o)) return sizeof(duk_harray);
   if (DUK_HOBJECT_IS_COMPFUNC(o)) return sizeof(duk_hcompfunc);
@@ -1192,6 +1197,7 @@ static size_t object_struct_size(duk_hobject *o) {
 
 static void walk_object(bytes_t *b, duk_heap *heap, duk_hobject *o) {
   size_t bytes = object_struct_size(o) + DUK_HOBJECT_P_ALLOC_SIZE(o);
+  size_t blocks = DUK_HOBJECT_P_ALLOC_SIZE(o) > 0 ? 2 : 1;
   duk_small_uint_t cls = DUK_HOBJECT_GET_CLASS_NUMBER(o);
   duk_hstring *cname = DUK_HEAP_GET_STRING(heap, DUK_HOBJECT_CLASS_NUMBER_TO_STRIDX(cls));
 
@@ -1199,36 +1205,41 @@ static void walk_object(bytes_t *b, duk_heap *heap, duk_hobject *o) {
     duk_hcompfunc *f = (duk_hcompfunc *) o;
     duk_hbuffer_fixed *data = DUK_HCOMPFUNC_GET_DATA(heap, f);
     const tag_t *t = data ? tag_lookup(data) : NULL;
-    item(b, K_FUNCTION, bytes, o);
+    item(b, K_FUNCTION, bytes, blocks, o);
     compiled_function(b, heap, f, t);
     item_end_source(b, t);
     if (data && !DUK_HEAPHDR_HAS_REACHABLE((duk_heaphdr *) data)) {
       DUK_HEAPHDR_SET_REACHABLE((duk_heaphdr *) data);
-      item(b, K_CODE, buffer_bytes((duk_hbuffer *) data), data);
+      item(b, K_CODE, buffer_bytes((duk_hbuffer *) data), buffer_blocks((duk_hbuffer *) data), data);
       compiled_function(b, heap, f, t);
       item_end_source(b, t);
     }
   } else if (DUK_HOBJECT_IS_NATFUNC(o)) {
-    item(b, K_NATIVE, bytes, o);
+    item(b, K_NATIVE, bytes, blocks, o);
     function_name(b, heap, o);
     item_end(b);
   } else if (DUK_HOBJECT_IS_THREAD(o)) {
     duk_hthread *t = (duk_hthread *) o;
     bytes += (size_t) ((uint8_t *) t->valstack_alloc_end - (uint8_t *) t->valstack);
+    blocks++;
     for (duk_activation *a = t->callstack_curr; a; a = a->parent) {
       bytes += sizeof(duk_activation);
-      for (duk_catcher *c = a->cat; c; c = c->parent) bytes += sizeof(duk_catcher);
+      blocks++;
+      for (duk_catcher *c = a->cat; c; c = c->parent) {
+        bytes += sizeof(duk_catcher);
+        blocks++;
+      }
     }
-    item(b, K_THREAD, bytes, o);
+    item(b, K_THREAD, bytes, blocks, o);
     b_put(b, "value stack and call stack", 26);
     item_end(b);
   } else if (DUK_HOBJECT_IS_ENV(o)) {
-    item(b, K_SCOPE, bytes, o);
+    item(b, K_SCOPE, bytes, blocks, o);
     json_keys(b, heap, o);
     item_end(b);
   } else if (DUK_HOBJECT_IS_ARRAY(o)) {
     char tmp[48];
-    item(b, K_ARRAY, bytes, o);
+    item(b, K_ARRAY, bytes, blocks, o);
     snprintf(tmp, sizeof(tmp), "length %lu", (unsigned long) ((duk_harray *) o)->length);
     json_cstr(b, tmp);
     item_end(b);
@@ -1241,15 +1252,16 @@ static void walk_object(bytes_t *b, duk_heap *heap, duk_hobject *o) {
     if (data && !DUK_HEAPHDR_HAS_REACHABLE((duk_heaphdr *) data)) {
       DUK_HEAPHDR_SET_REACHABLE((duk_heaphdr *) data);
       bytes += buffer_bytes(data);
+      blocks += buffer_blocks(data);
     }
-    item(b, K_BUFFER, bytes, o);
+    item(b, K_BUFFER, bytes, blocks, o);
     json_hstring(b, cname, DESC_MAX);
     snprintf(tmp, sizeof(tmp), "(%lu)", (unsigned long) (bo->length >> bo->shift)); /* length is in bytes */
     json_cstr(b, tmp);
     item_end(b);
 #endif
   } else {
-    item(b, K_OBJECT, bytes, o);
+    item(b, K_OBJECT, bytes, blocks, o);
     json_hstring(b, cname, DESC_MAX);
     if (cls == DUK_HOBJECT_CLASS_OBJECT) {
       b_u8(b, ' ');
@@ -1266,7 +1278,7 @@ static void walk_buffer(bytes_t *b, duk_hbuffer *h) {
   }
   size_t size = DUK_HBUFFER_GET_SIZE(h);
   char tmp[48];
-  item(b, K_BUFFER, buffer_bytes(h), h);
+  item(b, K_BUFFER, buffer_bytes(h), buffer_blocks(h), h);
   snprintf(tmp, sizeof(tmp), "data %lu bytes", (unsigned long) size);
   json_cstr(b, tmp);
   item_end(b);
@@ -1277,7 +1289,7 @@ EXPORT char *engine_heap_walk(void) {
   bytes_t b = {0};
   char tmp[64];
   tags_prune(heap);
-  int n = snprintf(tmp, sizeof(tmp), "{\"live\":%.0f,\"items\":[", st.live);
+  int n = snprintf(tmp, sizeof(tmp), "{\"live\":%.0f,\"blocks\":%.0f,\"items\":[", (double) st.live, (double) st.blocks);
   b_put(&b, tmp, (size_t) n);
 
   /* Objects first, so that code buffers are marked before the buffers are walked. */
@@ -1302,7 +1314,7 @@ EXPORT char *engine_heap_walk(void) {
 
   for (duk_uint32_t i = 0; i < heap->st_size; i++) {
     for (duk_hstring *s = heap->strtable[i]; s; s = s->hdr.h_next) {
-      item(&b, K_STRING, sizeof(duk_hstring) + DUK_HSTRING_GET_BYTELEN(s) + 1, s);
+      item(&b, K_STRING, sizeof(duk_hstring) + DUK_HSTRING_GET_BYTELEN(s) + 1, 1, s);
       json_hstring(&b, s, DESC_MAX);
       item_end(&b);
     }

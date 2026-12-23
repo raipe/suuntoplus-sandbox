@@ -318,7 +318,7 @@ export class App {
   };
   /** Engine figures when most bytes were held since the baseline, up to the last absorbPeak(). */
   private highest: MemoryAmount = { bytes: 0, blocks: 0, strings: 0 };
-  private baselineWalk: HeapWalk = { live: 0, items: [] };
+  private baselineWalk: HeapWalk = { live: 0, blocks: 0, items: [] };
   private breakdownAtCheckpoints = false;
   private gcAfterScripts = false;
 

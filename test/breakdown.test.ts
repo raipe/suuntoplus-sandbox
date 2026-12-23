@@ -86,6 +86,8 @@ describe('breakdown', () => {
     assert.equal(b.total, cp.live);
     assert.deepEqual(cp.breakdown?.kinds, b.kinds);
     assert.equal(Object.values(b.kinds).reduce((s, k) => s + k.bytes, 0), b.total);
+    assert.equal(Object.values(b.kinds).reduce((s, k) => s + k.blocks, 0), cp.blocks);
+    assert.equal(b.kinds.string?.blocks, cp.strings);
     // 20 {n}, and the prototype objects of the dispatcher, draw and onDeactivate
     assert.equal(b.kinds.object?.count, 23);
     assert.ok((b.kinds.string?.bytes ?? 0) > 512); // viewText
@@ -96,23 +98,47 @@ describe('breakdown', () => {
     app.dispose();
   });
 
+  it('counts the blocks of each kind', async () => {
+    const app = await App.load(
+      pkg(
+        ['onLoad'],
+        'var keep={};return function(){keep.o=[{},{n:1},{n:2}];keep.a=[1,2,3];keep.u=new Uint8Array(100)}',
+      ),
+    );
+    const before = app.breakdown().kinds;
+    app.call('onLoad');
+    const { object, array, buffer, engine } = app.breakdown().kinds;
+    // An object with properties is two blocks, and an empty one is one; keep gets its property table.
+    assert.equal(object!.blocks - before.object!.blocks, 1 + 2 + 2 + 1);
+    assert.equal(array?.blocks, 2 + 2);
+    assert.equal(buffer?.blocks, 2);
+    assert.equal(engine?.blocks ?? 0, before.engine?.blocks ?? 0, 'every block of the app is in an item');
+    app.dispose();
+  });
+
   it('computes growth of items that existed at the baseline', () => {
     const base: HeapWalk = {
       live: 100,
+      blocks: 5,
       items: [
-        { kind: 'object', bytes: 40, id: 1, description: 'global' },
-        { kind: 'string', bytes: 20, id: 2, description: 'gone' },
+        { kind: 'object', bytes: 40, blocks: 2, id: 1, description: 'global' },
+        { kind: 'string', bytes: 20, blocks: 1, id: 2, description: 'gone' },
       ],
     };
     const now: HeapWalk = {
       live: 150,
+      blocks: 7,
       items: [
-        { kind: 'object', bytes: 60, id: 1, description: 'global' },
-        { kind: 'string', bytes: 50, id: 3, description: 'new' },
+        { kind: 'object', bytes: 60, blocks: 3, id: 1, description: 'global' },
+        { kind: 'string', bytes: 50, blocks: 1, id: 3, description: 'new' },
       ],
     };
     const b = computeBreakdown(base, now);
-    assert.deepEqual(b.kinds, { object: { count: 0, bytes: 20 }, string: { count: 0, bytes: 30 } });
+    assert.deepEqual(b.kinds, {
+      object: { count: 0, bytes: 20, blocks: 1 },
+      string: { count: 0, bytes: 30, blocks: 0 },
+      engine: { count: 0, bytes: 0, blocks: 1 },
+    });
     assert.equal(b.total, 50);
     assert.deepEqual(
       b.largest.map((i) => [i.description, i.bytes, i.grown]),
