@@ -36,8 +36,7 @@ app can hold on that watch.
 
 **These probes can freeze the watch, so that it must be restarted.** Do not run them during an exercise you want to
 keep. `heap-hold` has frozen a Vertical with small blocks, and with 66560 bytes in 4096-byte blocks allocated as the
-app was selected. The settings below avoid both, but a freeze is still possible. Do not run `heap-fill`: it froze the
-watch every time.
+app was selected. The settings below avoid both, but a freeze is still possible.
 
 You need a clone of this repository, Node 22.18 or later, and the SuuntoPlus Editor.
 
@@ -60,3 +59,20 @@ You need a clone of this repository, Node 22.18 or later, and the SuuntoPlus Edi
 6. Repeat with 5120 bytes more, until an amount is not held or the watch freezes. Stop there.
 
 Even one run is useful. Report every amount you tried, held or not, and any freeze.
+
+## Check the engine
+
+The other probes check how the watch's JavaScript engine behaves. They have run on a Vertical only, and are worth
+running on another watch model or a newer software version.
+
+| Probe | Checks |
+|---|---|
+| `block-limit` | the largest single allocation, and where arrays, strings, objects and functions reach it |
+| `engine-probe` | which language features exist, and whether scripts are strict code |
+| `scope-probe` | how deep calls can go, what template scripts see of each other's variables, and switching views |
+| `stack-probe` | how far the value stack grows, regular expressions, and `this` in view scripts |
+
+Build and deploy a probe as it is, select it, and start an exercise. Let `scope-probe` run for at least 40 seconds, as
+it switches views during the exercise; the others are done within a few seconds. Then share the lines that contain
+`JS ` from the system event log in a calibration issue. The comments at the top of each probe's `main.js`
+and `t.html` explain them.

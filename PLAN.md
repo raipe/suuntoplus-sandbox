@@ -193,7 +193,8 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
      each app caught the error in its BLE setup, logged its own error line and retried later. A first
      version of this table, which looked only at errors and outputs, counted those runs as ok. B also
      fails silently at lower limits: no error, its outputs stay `undefined`.
-   Probed on 2026-12-19 with `calibration/heap-fill` on the Vertical (software 2.50.28), filling the heap in
+   Probed on 2026-12-19 with `calibration/heap-fill` (removed on 2026-12-26: it froze the watch in both runs,
+   and `heap-hold` measures what an app can keep) on the Vertical (software 2.50.28), filling the heap in
    one callback, the largest blocks first, and freeing it before the callback returned:
    - **`evaluate` runs in the start menu**, before `onExerciseStart`: the fill at the 30th `evaluate` ran
      about 30 s after the app was selected, with no exercise started. The default scenario now runs 10
