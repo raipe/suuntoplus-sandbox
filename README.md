@@ -8,14 +8,21 @@ app's logic without a watch.
 
 **Unofficial.** Not affiliated with or endorsed by Suunto. SuuntoPlus is a trademark of Suunto.
 
-Status: Apps run their callbacks, resources, timers, the scripts of their templates and BLE (`appConn`, with a
-simulated peripheral, a real device, or a recorded session); nothing is rendered. The figures are close to the
-watch's, and the report compares them with how much an app could hold on a watch: see
-[How close to the watch](docs/accuracy.md). Plans are in [PLAN.md](PLAN.md).
+## Limitations
+
+- **Nothing is rendered.** Template scripts run, but no screen is drawn.
+- **Whether an app fits is judged against one watch**, a Suunto Vertical with software 2.50.28, whatever `--display`
+  is. Other watches have not been measured: you can [help calibrate](calibration/README.md) with yours.
+- **Memory figures are estimates.** The sandbox runs Duktape 2.7.0 and the watch 2.1.1, and the watch's own memory use
+  varies. Use the figures to compare versions of an app and to find what takes memory.
+- **Some watch functions are approximated or only logged.** The report lists the ones an app called.
+
+Test on a watch before relying on an app. [How close to the watch](docs/accuracy.md) has the details.
 
 ## Install
 
-Requires Node 22 or later. Not on npm yet: install the package attached to a
+You need an app built with the [SuuntoPlus Editor](https://apizone.suunto.com/suuntoplusEditor), and Node 22 or later.
+Not on npm yet: install the package attached to a
 [GitHub release](https://github.com/raipe/suuntoplus-sandbox/releases),
 
 ```
@@ -35,6 +42,16 @@ at checkpoints, figures per callback and script, growth per tick (a leak indicat
 log. Device apps talk to a simulated peripheral, or to a real BLE device whose session can be recorded and
 replayed. `--help` lists all options; see [Command line](docs/command-line.md) for details.
 
+Part of a report:
+
+```
+Growth: +8.0 B per tick (live after GC, ticks 5-10)  <- possible leak
+Block limit 4,096 B: not exceeded
+
+Suunto Vertical: fits
+  watch use 7,247 B: peak 3,608 B in 54 blocks, 23 of them strings; the watch spends 76 B more per string, 61 B per other block
+```
+
 ## Library
 
 ```ts
@@ -49,14 +66,10 @@ app.dispose();
 
 [API](docs/api.md) describes `App`, the simulated watch functions and `Engine`, the engine underneath.
 
-## How close to the watch
+## Help calibrate
 
-The engine is Duktape, as on the watch; its low-memory configuration asks for the same sizes as the watch where
-they were measured, and fails single allocations over 4,096 bytes as the watch does. How much heap an app gets
-there and how its allocator fragments are not known, so treat the figures as a close estimate for comparing
-versions of an app and finding what takes memory, and test on a watch before relying on an app. See
-[How close to the watch](docs/accuracy.md), and how to [help calibrate](docs/accuracy.md#help-calibrate) with a
-watch's out-of-memory log lines.
+Reports of how an app behaved on a watch, and measurements from watches other than the Vertical, make the figures
+better. See [Help calibrate](calibration/README.md).
 
 ## Development
 

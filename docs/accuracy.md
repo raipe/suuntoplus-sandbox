@@ -1,7 +1,31 @@
 # How close to the watch
 
 Suunto does not document the watch's JavaScript engine or its memory, and apps cannot read the memory figures
-on the watch, so the sandbox is built from what can be observed:
+on the watch, so the sandbox is built from what can be observed. Treat the figures as a close estimate for
+comparing versions of an app and finding what takes memory, and test on a watch before relying on an app.
+
+## Memory
+
+- **Measured here, not on the watch**: bytes the app holds, peaks, the largest block. These are Duktape's
+  requested sizes, without what the watch spends per block (below).
+- **How much an app can hold, checked on a Suunto Vertical** (software 2.50.28): a test app that holds a
+  fixed amount from load to the end held what the sandbox counts as 69,892 bytes above the baseline in 4,096
+  byte blocks through whole exercises, and the watch unloaded it at 72,452. In 64 byte blocks it held 36,392
+  and ran out at 39,702; in 1,024 byte blocks it held 69,050 for 22 minutes; 340 small objects (31,749)
+  held and 400 were unloaded. The watch spends about 76 bytes per string and 61 per other block more than
+  the sandbox counts: with those, what held and what failed meet at about 79,000-80,000. The watch's
+  JavaScript heap is 133,120 bytes, shared with the firmware's own scripts and other apps. When the
+  firmware runs short, it unloads the app, without telling the user: the app can be selected in the start
+  menu but is not there in the exercise, or shows a black screen there if the exercise had started. The
+  report compares an app's highest peak, plus those costs for the strings and blocks allocated then, with
+  this budget. Only strings, Uint8Arrays and objects of three properties, and this watch, have been
+  measured.
+- **Not known**: whether the firmware runs a GC between callbacks (the sandbox does, which gives the lower
+  bound of peaks; `--no-gc-after-callbacks` leaves it to the engine), and how the watch's allocator
+  fragments: it needs contiguous free space, so a large block can fail while enough memory is free in total
+  (on the Vertical, 9 KB was free after the last 4,096-byte block that fit).
+
+## Engine and app behaviour
 
 - **Engine**: Duktape, which the watch's logs name. The watch runs 2.1.1, with its built-in objects in ROM; the
   sandbox runs 2.7.0. `lowmem` is Duktape's low-memory configuration with 16-bit fields and pointers. Its
@@ -21,39 +45,24 @@ on the watch, so the sandbox is built from what can be observed:
   `getUserInterface` then returns, without the old view's `onDeactivate`. The sandbox does the same, but
   opens the new view at once (the watch, about a second later), and `this` in `onActivate` is `undefined`
   (on the watch, a number).
-- **Measured here, not on the watch**: bytes the app holds, peaks, the largest block. These are Duktape's
-  requested sizes, without what the watch spends per block (below).
-- **How much an app can hold, checked on a Suunto Vertical** (software 2.50.28): a test app that holds a
-  fixed amount from load to the end held what the sandbox counts as 69,892 bytes above the baseline in 4,096
-  byte blocks through whole exercises, and the watch unloaded it at 72,452. In 64 byte blocks it held 36,392
-  and ran out at 39,702; in 1,024 byte blocks it held 69,050 for 22 minutes; 340 small objects (31,749)
-  held and 400 were unloaded. The watch spends about 76 bytes per string and 61 per other block more than
-  the sandbox counts: with those, what held and what failed meet at about 79,000-80,000. The watch's
-  JavaScript heap is 133,120 bytes, shared with the firmware's own scripts and other apps. When the
-  firmware runs short, it unloads the app, without telling the user: the app can be selected in the start
-  menu but is not there in the exercise, or shows a black screen there if the exercise had started. The
-  report compares an app's highest peak, plus those costs for the strings and blocks allocated then, with
-  this budget. Only strings, Uint8Arrays and objects of three properties, and this watch, have been
-  measured.
-- **Not known**: whether the firmware runs a GC between callbacks (the sandbox does, which gives the lower
-  bound of peaks; `--no-gc-after-callbacks` leaves it to the engine), and how the watch's allocator
-  fragments: it needs contiguous free space, so a large block can fail while enough memory is free in total
-  (on the Vertical, 9 KB was free after the last 4,096-byte block that fit).
-- **Not simulated**: rendering (template scripts run, elements are not drawn; graphs get their data),
-  graphs with `get value` or `get compilation` input, or with a script or several sources as input, more than one BLE connection,
-  the accelerometer, `translate`, and the `auto` and `timediff` formats. In named formats, the `!` pattern
-  specifier has no effect and a value beyond the last range uses the last range; whether the watch does
-  the same is not known. With a real BLE device, the computer's Bluetooth stack stands in for the
-  watch's: MTU, timing and how a device is chosen differ. With webbluetooth 7.1.1, a real device that goes
-  away (switched off, out of range) is not noticed: its notifications stop, but the app gets no 101 and no
-  reconnect follows, so its recordings never contain a disconnect. A patched webbluetooth-rs, not yet
-  released, reports both; with it, Windows reported the 101 about 10 s after the device went away. When
-  the user disables an app in the start menu, the watch calls its `onExerciseEnd` with no exercise
-  started; the sandbox has no scenario for that.
-- **Assumed for BLE**: a connect keeps searching until a device is found; two search parameters must both
+- **Not simulated**: rendering (template scripts run, elements are not drawn; graphs get their data), graphs
+  with `get value` or `get compilation` input, or with a script or several sources as input, more than one BLE
+  connection, the accelerometer, `translate`, and the `auto` and `timediff` formats. In named formats, the `!`
+  pattern specifier has no effect and a value beyond the last range uses the last range; whether the watch
+  does the same is not known. With a real BLE device, the computer's Bluetooth stack stands in for the
+  watch's: MTU, timing and how a device is chosen differ. Disconnects of a real device can go unnoticed: see
+  [BLE devices](command-line.md#ble-devices). When the user disables an app in the start menu, the watch calls
+  its `onExerciseEnd` with no exercise started; the sandbox has no scenario for that.
+
+## BLE
+
+- **Assumed**: a connect keeps searching until a device is found; two search parameters must both
   match; registrations and enabled notifications survive a reconnect; failed reconnect attempts are not shown
   to the app.
-- **Graphs, checked on a watch**: a `subscribe` graph takes one sample per second, also while its input stays
+
+## Graphs
+
+- **Checked on a watch**: a `subscribe` graph takes one sample per second, also while its input stays
   the same; `autoscale` follows the data, not the suggested `min`/`max`; `flexible` is the suggestion
   widened to the data; `fixed` is the suggestion, and a line leaves out values beyond it; bars start from
   the bottom of the graph and stop at a fixed maximum. For a value below a fixed minimum the watch draws a
@@ -65,17 +74,13 @@ on the watch, so the sandbox is built from what can be observed:
   the `auto` format have three decimals. A small `slack` (0.1) changes nothing; a larger one (0.3, 1) moves
   the outer grid lines' labels inward while the line keeps its scale, so the line crosses them. The sandbox
   ignores `slack`.
-- **Assumed for graphs**: the sample is taken at the end of the tick; graphs on uiViewSet pages that are not
+- **Assumed**: the sample is taken at the end of the tick; graphs on uiViewSet pages that are not
   shown sample too; `REFRESH` does not change a subscribe graph. Y range: the suggested `min`/`max` give the
   range only when there are no samples; `flexible` ends are rounded like `autoscale` ones; data that does
   not reach a fixed end moves the other end onto it. A grid label without a known value format has at most
   three significant digits.
 
-Treat the figures as a close estimate for comparing versions of an app and finding what takes memory, and
-test on a watch before relying on an app.
-
 ## Help calibrate
 
-When an app runs out of memory on a watch, the system event log has lines like
-`ERR DUKTAPE : JSalloc:1036`. If you can share such a line with the app (or the sandbox's report for it) and
-the watch model, please open an issue: each one shows how the sandbox's sizes compare with the watch's.
+See [Help calibrate](../calibration/README.md) for how to report what an app did on a watch, or measure another
+watch.

@@ -1,3 +1,5 @@
+// WARNING: this probe froze the watch in every run, which then had to be restarted. Use heap-hold instead.
+//
 // Calibration probe for the heap free to an app. Fills the heap with 4,096 B blocks until one cannot be
 // allocated, then with 1,024 B blocks, then frees them all. It stops there because the firmware
 // allocates from the same heap while the probe runs: filling with smaller blocks left it without

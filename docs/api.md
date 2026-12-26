@@ -20,6 +20,8 @@ console.log(app.outputs(), app.checkpoint('steady'), app.memory().callbacks.eval
 app.dispose();
 ```
 
+### Loading
+
 - `App.load` takes a path, bytes, or a package from `readFea`. Options: `variant`, `memoryLimit` (app bytes
   above the baseline), `blockLimit` (as for `Engine.create`), `resources` (values or functions of the simulated
   time), `inputs`, `storage` (over `data.jsn`), `startTime` (for `/Dev/Time`), `utcOffset` (for
@@ -28,6 +30,16 @@ app.dispose();
   settings: on the UI1 displays `s`, `m` and `l`, `localStorage` is not declared, `data.jsn` is ignored, and
   `storage` values are an error. `DISPLAYS` lists the displays with their size and UI version; `findDisplay(id)`
   returns one, and throws for an unknown ID.
+- `formats` (option) are the named value formats (`Count_Threedigits`, `Speed_Threedigits`, ...) for evals
+  and `formatValue`, as a `FormatSpec`: per format an input unit and, for metric and imperial, ranges
+  with a limit, a unit and decimals or a duration pattern. No formats are included in this package. `unitSystem`
+  (`metric` or `imperial`) picks the units and sets `/Settings/Unit/UnitsMode`. `Formatter` formats values with them
+  directly.
+- `css` (option) are the display's CSS texts, in the order they apply, for `getStyle`. No CSS is included in this
+  package.
+
+### Running
+
 - `call(callback, eventId?)` runs a callback through the minified dispatcher, only if main.js implements it.
   Work it causes (subscriptions, `$.get` callbacks, events put to `/Zapp/{zapp_index}/Event`) runs after it.
 - `tick(seconds?)` advances the simulated clock to the next whole second: time-dependent resources, BLE events
@@ -36,6 +48,12 @@ app.dispose();
 - `resources` feeds manifest inputs, `$.get` and `$.subscribe`; `missingResources()` lists paths read without a
   value. `exerciseResources()` gives values for common resources: a steady run.
   `setInput`/`getInput`/`getOutput`/`outputs()` use manifest names. `app.storage` is the localStorage.
+- `runDefaultScenario(app, { ticks, menuTicks })` is the command's scenario (`menuTicks`: seconds in the
+  start menu before onExerciseStart, default 10). `runRealtime(app, { seconds, signal })` and
+  `runDefaultScenarioRealtime(app, { ticks, signal })` run in real time, for real devices.
+
+### Views
+
 - `openView(template)`, `pressButton(name, event?)`, `closeView()` run template scripts without rendering.
   `pressButton` runs the button's `onButtonEvent(target, targetData)` with the event's code as `targetData`
   (`target` is `undefined`), then the event's own handler, and returns whether there was either.
@@ -51,22 +69,28 @@ app.dispose();
   and the grid labels; only `subscribe` graphs have samples, others say why in `unsupported`; `noMarks` says
   why a watch would draw only the grid).
   `graphRange` and `gridLabels` compute the range and labels on their own.
-- `formats` (option) are the named value formats (`Count_Threedigits`, `Speed_Threedigits`, ...) for evals
-  and `formatValue`, as a `FormatSpec`: per format an input unit and, for metric and imperial, ranges
-  with a limit, a unit and decimals or a duration pattern. No formats are included in this package. `unitSystem`
-  (`metric` or `imperial`) picks the units and sets `/Settings/Unit/UnitsMode`. `Formatter` formats values with them
-  directly.
-- `css` (option) are the display's CSS texts, in the order they apply, for `getStyle`. No CSS is included in this
-  package.
+
+### Memory
+
+- `checkpoint(label)` and `memory()` give the figures the command prints. `app.log` has trace/systemEvent
+  output, script errors and calls to functions that are approximated or not simulated.
+- `memoryUse()` gives the bytes, blocks and strings held now, garbage included, and at the `peak` since the
+  baseline, without running a GC. Each is a triple for `watchUse`.
 - `breakdown(top?)` tells what the app holds now: bytes and allocated blocks by kind,
   function bytes by source, the largest items.
   With `breakdown: true` every checkpoint has one.
 - `gcAfterScripts` (option, default true) runs a full GC after every script. With `false`, garbage waits for the
   engine's own GC and can raise peaks.
-- `checkpoint(label)` and `memory()` give the figures the command prints. `app.log` has trace/systemEvent
-  output, script errors and calls to functions that are approximated or not simulated.
-- `memoryUse()` gives the bytes, blocks and strings held now, garbage included, and at the `peak` since the
-  baseline, without running a GC. Each is a triple for `watchUse`.
+- `budgetVerdict(bytes, blocks, strings, budget = VERTICAL_BUDGET)` says whether an app that needs `bytes`
+  in `blocks` allocated blocks, `strings` of them strings, above the baseline (lowmem) fits a watch's
+  budget: `'fits'`, `'close'` or `'too big'`. `watchUse(bytes, blocks, strings, budget)` is what the
+  budget compares: `bytes` plus `budget.stringBytes` per string and `budget.blockBytes` per other block,
+  what the watch spends beyond what the sandbox counts. A checkpoint's `peak`, `peakBlocks` and
+  `peakStrings` are such a triple. `VERTICAL_BUDGET` was measured on a Suunto Vertical
+  with software 2.50.28.
+
+### BLE
+
 - `ble` is the simulated peripheral behind `appConn` (the default): `ble.notify(charId, bytes)` sends a
   notification (106) if the app has enabled them (`ble.notifying(charId)`), `ble.writes` lists what the app
   wrote, `ble.disconnect({ stayAway })` and `ble.comeBack()` take the device away and back, and
@@ -78,16 +102,6 @@ app.dispose();
   through a Web Bluetooth `Bluetooth` (the browser's `navigator.bluetooth`, or one from the webbluetooth
   package in Node); `RecordingPeripheral(inner)` records a session as a trace (`trace()`, `formatTrace`);
   `ReplayPeripheral(parseTrace(text))` plays one back.
-- `runDefaultScenario(app, { ticks, menuTicks })` is the command's scenario (`menuTicks`: seconds in the
-  start menu before onExerciseStart, default 10). `runRealtime(app, { seconds, signal })` and
-  `runDefaultScenarioRealtime(app, { ticks, signal })` run in real time, for real devices.
-- `budgetVerdict(bytes, blocks, strings, budget = VERTICAL_BUDGET)` says whether an app that needs `bytes`
-  in `blocks` allocated blocks, `strings` of them strings, above the baseline (lowmem) fits a watch's
-  budget: `'fits'`, `'close'` or `'too big'`. `watchUse(bytes, blocks, strings, budget)` is what the
-  budget compares: `bytes` plus `budget.stringBytes` per string and `budget.blockBytes` per other block,
-  what the watch spends beyond what the sandbox counts. A checkpoint's `peak`, `peakBlocks` and
-  `peakStrings` are such a triple. `VERTICAL_BUDGET` was measured on a Suunto Vertical
-  with software 2.50.28.
 
 ## Watch functions
 

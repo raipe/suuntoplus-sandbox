@@ -34,8 +34,10 @@ Resources have no value unless given. `--resource <path=value>` sets one; `--exe
 ones to a steady run (heart rate, speed, distance, duration, altitude, activity, location), and `--resource`
 values replace those.
 
-`--display <id>` runs the app for a watch display (default `q`). Give the one the package was built for: the
-package does not tell. On the UI1 displays `s`, `m` and `l` there is no `localStorage`, as on the watch.
+`--display <id>` runs the app for a watch display (default `q`; the Vertical is `o`). Give the one the package was
+built for: the package does not tell. The IDs are under "Watch displays" in the SuuntoPlus reference
+(`SuuntoPlus: Open Documentation` in the SuuntoPlus Editor). The display does not change the memory verdict, which is
+always for the Vertical. On the UI1 displays `s`, `m` and `l` there is no `localStorage`, as on the watch.
 
 ## BLE devices
 
