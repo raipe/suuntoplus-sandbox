@@ -316,6 +316,22 @@ Later: `--scenario file.js`, and an app directory instead of a `.fea` (built thr
      79,991, unloaded 79,064. 340 objects and the 1 KB strings come out close to the limit, 400 objects and
      the 56 B strings too big; Sky Map 56,220 (349 blocks, 131 strings), fits.
 
+   Probed on 2026-12-26 with the current `heap-hold` in 4,096 B blocks, same watch and software. Watch use is the
+   highest while the blocks are allocated:
+
+   | `HOLD_BYTES`, `HOLD_AT` | Watch use | On the watch |
+   |---|---|---|
+   | 66560, `load` | 74,923 at the 15th block | ran out after 14 blocks, froze; restarted 77 s later |
+   | 61440, `load` | 74,923 | held, 10 min, Maps opened |
+   | 61440, `menu` | 74,923 | held, 7 min, Maps opened (`JsTotMem 131428/133120`) |
+
+   - **What is available varies between runs**: the 15th block failed before the restart and fitted 3 minutes
+     later, after it. Whether the firmware used more then or the heap was more fragmented is not known. To try:
+     61440 with `menu` after several days without a restart.
+   - `HOLD_AT` is now `menu` by default: `load` allocates while the watch builds the start menu.
+   - `VERTICAL_BUDGET.unloaded` is now 74,923, the least that failed (was 79,064). No verdict changes, because
+     an app is too big only above `held` (79,991) too. The costs per block were not refitted.
+
    Ideas: ask Suunto about a way to read the script heap (`JsTotMem` is logged at least sometimes); the
    firmware's `JSalloc` log lines when an app runs out of memory, compared with the sandbox's largest
    request.

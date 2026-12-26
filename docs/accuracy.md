@@ -13,7 +13,8 @@ comparing versions of an app and finding what takes memory, and test on a watch 
   byte blocks through whole exercises, and the watch unloaded it at 72,452. In 64 byte blocks it held 36,392
   and ran out at 39,702; in 1,024 byte blocks it held 69,050 for 22 minutes; 340 small objects (31,749)
   held and 400 were unloaded. The watch spends about 76 bytes per string and 61 per other block more than
-  the sandbox counts: with those, what held and what failed meet at about 79,000-80,000. The watch's
+  the sandbox counts: with those, the most that held comes to 79,991. What fails varies: one
+  run ran out of memory at 74,923, and the same amount held minutes later, after a restart. The watch's
   JavaScript heap is 133,120 bytes, shared with the firmware's own scripts and other apps. When the
   firmware runs short, it unloads the app, without telling the user: the app can be selected in the start
   menu but is not there in the exercise, or shows a black screen there if the exercise had started. The

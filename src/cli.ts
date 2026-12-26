@@ -110,7 +110,8 @@ ${b.watch}: ${verdict}`);
   );
   const overlap = b.unloaded <= b.held ? " (the firmware's own use varies)" : '';
   console.log(
-    `  apps held up to ${n(b.held)} B there through an exercise, and were unloaded from ${n(b.unloaded)} B${overlap}`,
+    `  apps held up to ${n(b.held)} B there through an exercise; ` +
+      `the least that failed was ${n(b.unloaded)} B${overlap}`,
   );
   if (b.verdict === 'fits') return;
   const limit = b.held - (b.highest - b.peak);

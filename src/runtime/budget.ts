@@ -1,7 +1,7 @@
 // Memory budgets measured on watches (calibration/heap-hold), in watch use: bytes above the baseline in
 // the lowmem build, as --memory-limit counts them, plus a cost for each allocated block that the watch
 // spends and the sandbox does not count, one for strings and one for other blocks. Each figure is the
-// watch use of a probe that held a known amount on the watch, or that the watch unloaded.
+// watch use of a probe that held a known amount on the watch, or that the watch unloaded or had no memory for.
 
 export interface WatchBudget {
   /** The watch the budget was measured on. */
@@ -23,7 +23,9 @@ export interface WatchBudget {
 
 /**
  * On a Vertical with software 2.50.28, probes held 60-65 KB in 4,096 B blocks, 61 KB in 1,024 B strings, 20-28 KB
- * in 64 B strings and 300-340 objects. These costs leave the most held least above the least that failed: 927 B.
+ * in 64 B strings and 300-340 objects. The costs were fitted to put the most held as little as possible above the
+ * least that the watch unloaded (79,064). A later probe ran out of memory at `unloaded`, on a watch that held as much
+ * after a restart.
  */
 export const VERTICAL_BUDGET: WatchBudget = {
   watch: 'Suunto Vertical',
@@ -31,7 +33,7 @@ export const VERTICAL_BUDGET: WatchBudget = {
   blockBytes: 61,
   fits: 71_060,
   held: 79_991,
-  unloaded: 79_064,
+  unloaded: 74_923,
 };
 
 /** Watch use of `bytes` in `blocks` allocated blocks, `strings` of them strings, all above the baseline. */
