@@ -34,20 +34,23 @@ import { Engine, JsRef, type EngineVariant, type HeapWalk, type JsValue, type Me
 import { CALLBACKS, readFea, type CallbackName, type FeaPackage, type Manifest } from './fea.ts';
 import { StyleSheet } from './css.ts';
 import { describe, installNatives, type LogEntry, type LogKind, type NativeHost } from './natives.ts';
-import { normalizePath, Resources, type ResourceValue } from './resources.ts';
+import { DEFAULT_START_TIME, normalizePath, Resources, type ResourceValue } from './resources.ts';
 import { AppStorage } from './storage.ts';
 import { findDisplay } from './displays.ts';
 import {
   arrowToFunction,
   templateEvals,
   templateGraphs,
+  templateRanges,
   templateScripts,
   type TemplateEval,
   type TemplateGraph,
+  type TemplateRange,
   type ScriptKind,
   type TemplateScript,
 } from './template.ts';
 import { GRAPH_WINDOW, graphRange, gridLabels, unsupportedGraphInput, type GraphData } from './graph.ts';
+import { rangeFraction, type RangeData } from './range.ts';
 import { Formatter, type FormatSpec, type UnitSystem } from './format.ts';
 import { computeBreakdown, type Breakdown } from './breakdown.ts';
 import { Ble, type Peripheral } from './ble.ts';
@@ -173,7 +176,6 @@ export interface MemoryReport {
 }
 
 const DEFAULT_BATTERY_PERCENT = 42;
-const DEFAULT_START_TIME = 1780300800; // 2026-06-01T08:00:00Z
 const EVENT_PATH = '/Zapp/0/Event';
 const LAP_PATH = '/Activity/Trigger';
 const OUTPUT_PREFIX = '/Zapp/0/Output/';
@@ -210,6 +212,8 @@ interface View {
   evals: (TemplateEval & { fn?: JsRef })[];
   /** Graph elements in document order. */
   graphs: TemplateGraph[];
+  /** Range elements in document order. */
+  ranges: TemplateRange[];
   /** Subscriptions made by the view's scripts, dropped when it closes. */
   subscriptions: Set<number>;
 }
@@ -512,6 +516,7 @@ export class App {
       this.flush();
       this.updateFormats();
       this.sampleGraphs();
+      this.updateRanges();
     }
   }
 
@@ -555,6 +560,7 @@ export class App {
       builds: [],
       evals: templateEvals(xml),
       graphs: templateGraphs(xml),
+      ranges: templateRanges(xml),
       subscriptions: new Set(),
     };
     this.view = view;
@@ -565,6 +571,7 @@ export class App {
     this.updateFormats();
     this.updateFormats();
     this.startGraphs();
+    this.startRanges();
   }
 
   /**
@@ -1016,6 +1023,38 @@ export class App {
       const next: GraphData = { ...data, samples, gridLabels: labels };
       delete next.range;
       if (range) next.range = range;
+      return next;
+    });
+  }
+
+  /** The open view's ranges, with the current values of their inputs. */
+  private startRanges(): void {
+    const view = this.view;
+    if (!view) return;
+    this.ui.ranges = view.ranges.map(({ id, input, arcStart, arcStop }) => {
+      const data: RangeData = { ...(id !== undefined && { id }), arcStart, arcStop };
+      const badInput = unsupportedGraphInput(input);
+      if (badInput) {
+        this.addLog('unimplemented', `range ${badInput}`);
+        data.unsupported = badInput;
+      }
+      return data;
+    });
+    this.updateRanges();
+  }
+
+  private updateRanges(): void {
+    const view = this.view;
+    if (!view) return;
+    this.ui.ranges = this.ui.ranges.map((data, i) => {
+      const { input, ubound } = view.ranges[i]!;
+      if (data.unsupported !== undefined || !input || !ubound) return data;
+      const bound = Number.isNaN(Number(ubound)) ? this.getResource(ubound) : Number(ubound);
+      const fraction = rangeFraction(this.getResource(input), bound);
+      if (fraction === data.fraction) return data;
+      const next: RangeData = { ...data };
+      delete next.fraction;
+      if (fraction !== undefined) next.fraction = fraction;
       return next;
     });
   }

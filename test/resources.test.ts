@@ -3,15 +3,45 @@ import { describe, it } from 'node:test';
 import {
   App,
   exerciseResources,
+  Formatter,
   normalizePath,
+  watchResources,
   type AppOptions,
   type CallbackName,
   type Manifest,
 } from '../src/index.ts';
+import { DEFAULT_START_TIME } from '../src/runtime/resources.ts';
 import { pkg, traces } from './helpers.ts';
 
 const load = (callbacks: CallbackName[], body: string, manifest: Partial<Manifest> = {}, options: AppOptions = {}) =>
   App.load(pkg(callbacks, body, manifest), options);
+
+describe('watchResources', () => {
+  it('has the same altitude as exerciseResources', () => {
+    assert.equal(watchResources()['/Fusion/Altitude'], exerciseResources()['/Activity/Current/Altitude']);
+  });
+
+  it('has sunrise and sunset on the day of the start time', () => {
+    const day = 20816 * 86400;
+    const values = watchResources(day + 71640);
+    const formatter = new Formatter(undefined, 'metric');
+    const time = (path: string) => formatter.format(values[path] as number, 'time HH:mm')?.text;
+    assert.equal(Math.floor((values['/Outdoor/Sunrise/Today'] as number) / 86400), 20816);
+    assert.equal(time('/Outdoor/Sunrise/Today'), '09:20');
+    assert.equal(time('/Outdoor/Sunset/Today'), '15:15');
+  });
+
+  it('has sunrise and sunset on the day an app starts by default', () => {
+    const day = Math.floor(DEFAULT_START_TIME / 86400);
+    assert.equal(Math.floor((watchResources()['/Outdoor/Sunset/Today'] as number) / 86400), day);
+  });
+
+  it('has the storm alarm and the alarm clock, both off', () => {
+    const values = watchResources();
+    assert.equal(values['/Outdoor/StormAlarm/Status'], 0);
+    assert.equal(values['/Multiple/AlarmClock/Status'], 0);
+  });
+});
 
 describe('resources', () => {
   it('normalizes paths', () => {

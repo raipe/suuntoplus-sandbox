@@ -152,6 +152,42 @@ export function templateGraphs(xml: string): TemplateGraph[] {
   return out;
 }
 
+export interface TemplateRange {
+  id?: string;
+  input?: string;
+  /** Upper bound: a number or a resource path. */
+  ubound?: string;
+  /** Ends of the arc, in turns clockwise from 3 o'clock; 0 and 1 where they are absent or not numbers. */
+  arcStart: number;
+  arcStop: number;
+}
+
+/** Every range element of a template, in document order. */
+export function templateRanges(xml: string): TemplateRange[] {
+  const out: TemplateRange[] = [];
+  const walk = (el: XmlElement) => {
+    for (const c of el.children) {
+      if (c.name === 'range') out.push(rangeOf(c));
+      walk(c);
+    }
+  };
+  walk(parseXml(xml));
+  return out;
+}
+
+function rangeOf(el: XmlElement): TemplateRange {
+  const number = (name: string, fallback: number): number => {
+    const text = childText(el, name);
+    return text && Number.isFinite(Number(text)) ? Number(text) : fallback;
+  };
+  const range: TemplateRange = { arcStart: number('arcStart', 0), arcStop: number('arcStop', 1) };
+  for (const name of ['id', 'input', 'ubound'] as const) {
+    const text = childText(el, name);
+    if (text !== undefined) range[name] = text;
+  }
+  return range;
+}
+
 function styled(el: XmlElement, ...properties: string[]): boolean {
   const style = el.children.find((c) => c.name === 'style');
   return style?.children.some((c) => properties.includes(c.name)) ?? false;
@@ -197,12 +233,12 @@ function graphOf(el: XmlElement): TemplateGraph {
  *
  * This is template syntax, not JavaScript: Duktape has no arrow functions, and the build leaves these
  * scripts as written, so the firmware must take them apart itself. Only the documented form is
- * accepted (one parameter, an expression body); anything else, such as `(a, b) => ...` or
+ * accepted (one parameter, an expression body, which may end with ";"); anything else, such as `(a, b) => ...` or
  * `x => { ... }`, throws, since the watch may not accept it. Arrows inside the expression are left to
  * Duktape, which rejects them as the watch would.
  */
 export function arrowToFunction(source: string): string {
-  const m = /^\s*([A-Za-z_$][\w$]*)\s*=>\s*([\s\S]*?)\s*$/.exec(source);
+  const m = /^\s*([A-Za-z_$][\w$]*)\s*=>\s*([\s\S]*?)\s*;?\s*$/.exec(source);
   if (!m || m[2] === '' || m[2]!.startsWith('{')) {
     throw new SyntaxError(`unsupported script syntax (expected "name => expression"): ${source.trim()}`);
   }

@@ -6,11 +6,13 @@
 //   commands   navigate/next/previous/first/last/open/close/select calls, in order, until taken
 //   canvases   the drawing calls of each canvas build function's latest run
 //   graphs     each graph element's samples, range and grid labels (see graph.ts)
+//   ranges     how much of its arc each range element fills (see range.ts)
 //
 // Targets are kept as the app passes them ("#id", "#feedback *", "uiViewSet"), without resolving them to
 // elements. All of it is cleared when a view opens or closes.
 import type { JsValue } from '../engine/engine.ts';
 import type { GraphData } from './graph.ts';
+import type { RangeData } from './range.ts';
 
 export type UiCommandKind = 'navigate' | 'next' | 'previous' | 'first' | 'last' | 'open' | 'close' | 'select';
 
@@ -101,6 +103,8 @@ export class UiState {
   canvases: CanvasDrawing[] = [];
   /** By graph element, in document order; replaced, never changed, when a graph changes. */
   graphs: GraphData[] = [];
+  /** By range element, in document order; replaced, never changed, when a range changes. */
+  ranges: RangeData[] = [];
   private commands: UiCommand[] = [];
 
   setText(target: string, text: string): void {
@@ -130,6 +134,7 @@ export class UiState {
     this.styles.clear();
     this.canvases = [];
     this.graphs = [];
+    this.ranges = [];
     this.commands = [];
   }
 }

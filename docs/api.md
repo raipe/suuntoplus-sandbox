@@ -46,7 +46,8 @@ app.dispose();
   that are due, evaluate, timers that are due. `advance(ms)` moves it within a second (timers and BLE only);
   `nextTimerDue()` says when the next timer fires.
 - `resources` feeds manifest inputs, `$.get` and `$.subscribe`; `missingResources()` lists paths read without a
-  value. `exerciseResources()` gives values for common resources: a steady run.
+  value. `exerciseResources()` gives values for common resources: a steady run. `watchResources(startTime?)`
+  gives values for what the watch knows with or without an exercise, such as steps, weather and sunrise.
   `setInput`/`getInput`/`getOutput`/`outputs()` use manifest names. `app.storage` is the localStorage.
 - `runDefaultScenario(app, { ticks, menuTicks })` is the command's scenario (`menuTicks`: seconds in the
   start menu before onExerciseStart, default 10). `runRealtime(app, { seconds, signal })` and
@@ -67,7 +68,8 @@ app.dispose();
   `next`, `previous`, ... since the last call), `canvases` (the drawing calls of each canvas build,
   with the drawing state) and `graphs` (per graph element: its last 30 samples, one per tick, the Y range
   and the grid labels; only `subscribe` graphs have samples, others say why in `unsupported`; `noMarks` says
-  why a watch would draw only the grid).
+  why a watch would draw only the grid), and `ranges` (per range element: the ends of its arc and the filled
+  `fraction` of it, updated at each tick; `unsupported` says why there is none).
   `graphRange` and `gridLabels` compute the range and labels on their own.
 
 ### Memory
