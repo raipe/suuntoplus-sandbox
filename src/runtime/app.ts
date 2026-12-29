@@ -321,6 +321,7 @@ export class App {
   private nextId = 1;
   private readonly delivered = new Map<string, string>(); // path -> key of the last value seen
   private readonly missing = new Set<string>();
+  private readonly used = new Set<string>();
   private readonly checkpoints: Checkpoint[] = [];
   private readonly callbackStats: Record<string, CallbackStats> = {};
   private window = {
@@ -680,6 +681,11 @@ export class App {
     return out;
   }
 
+  /** Resource paths the app has used: the sources of its inputs, and what its scripts and views have read so far. */
+  usedResources(): string[] {
+    return [...new Set([...this.inputSources.keys(), ...this.used])].sort();
+  }
+
   /** Resource paths the app read or subscribed to while they had no value, and input sources without one. */
   missingResources(): string[] {
     return [...this.missing].sort();
@@ -781,6 +787,7 @@ export class App {
       const name = p.slice(OUTPUT_PREFIX.length);
       if (this.outputIndex.has(name)) return this.getOutput(name);
     }
+    this.used.add(p);
     const value = this.resources.get(p, this.timeMs);
     if (value === undefined) this.noteMissing(p);
     return value;

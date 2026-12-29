@@ -4,6 +4,7 @@
 
 - `app.ui.ranges`: how much of its arc each `<range>` element fills.
 - `watchResources()`: sample values for what the watch knows with or without an exercise.
+- `app.usedResources()`: the resources the app has read so far.
 - `parseXml`: `content` has an element's text and child elements in document order.
 - `app.tap(index)` runs the `onTap` scripts of a view. They are compiled with its other scripts, so the memory
   figures of apps that have them are higher than before.

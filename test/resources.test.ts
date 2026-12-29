@@ -67,6 +67,20 @@ describe('globals of the watch', () => {
 });
 
 describe('resources', () => {
+  it('tells which resources the app has used: inputs, and those read in scripts and views', async () => {
+    const view = '<uiView><eval><input>/B</input></eval><range><input>/C</input><ubound>/D</ubound></range></uiView>';
+    const body = "return function(){$.get('E'+1,function(){});$.subscribe('/F',function(){});$.put('/G',1);" +
+      "$.get('/Zapp/{zapp_index}/Output/o',function(){})}";
+    const manifest = { in: [{ name: 'a', source: 'A' }], out: [{ name: 'o' }] } as Partial<Manifest>;
+    const app = await App.load(pkg(['onLoad'], body, manifest, { 't.xml': view }), { resources: { '/B': 1, '/H': 1 } });
+    assert.deepEqual(app.usedResources(), ['/A']);
+    app.call('onLoad');
+    assert.deepEqual(app.usedResources(), ['/A', '/E1', '/F']);
+    app.openView('t');
+    assert.deepEqual(app.usedResources(), ['/A', '/B', '/C', '/D', '/E1', '/F']);
+    app.dispose();
+  });
+
   it('normalizes paths', () => {
     assert.equal(normalizePath('Zapp/{zapp_index}/Output/x'), '/Zapp/0/Output/x');
     assert.equal(normalizePath('/Dev/Time'), '/Dev/Time');
