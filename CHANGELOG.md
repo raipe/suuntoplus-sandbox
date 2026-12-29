@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `app.ui.ranges`: how much of its arc each `<range>` element fills.
+- `watchResources()`: sample values for what the watch knows with or without an exercise.
+- An `outputFormat` or `build` script may end with `;`.
+
 ## 0.1.0 (2026-12-27)
 
 First release: runs built SuuntoPlus apps (`.fea`, `.dev`) in Duktape without a watch, from the command line or

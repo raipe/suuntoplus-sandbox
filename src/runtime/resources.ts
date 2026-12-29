@@ -25,6 +25,42 @@ export function exerciseResources(): Record<string, ResourceValue> {
   };
 }
 
+/**
+ * Plausible values for what the watch knows with or without an exercise: activity of the day, weather, sleep,
+ * altitude. Sunrise and sunset are on the day of `startTime`, a local time in seconds since 1970. A new object
+ * on every call.
+ */
+export function watchResources(startTime = 0): Record<string, ResourceValue> {
+  const midnight = Math.floor(startTime / 86400) * 86400;
+  const celsius = (degrees: number) => degrees + 273.15;
+  const kcal = (energy: number) => energy * 4184;
+  const forecast: Record<string, ResourceValue> = {};
+  for (let hour = 0; hour < 24; hour++) {
+    forecast[`/Weather/Future/${hour}.temp`] = celsius(Math.round(3 + 4 * Math.sin(hour / 4)));
+    forecast[`/Weather/Future/${hour}.weatherType`] = Math.floor(hour / 3) % 4;
+  }
+  return {
+    '/Activity/ActivityMonitor/StepsCount': 6420,
+    '/Settings/User/Target/Steps': 10000,
+    '/Activity/TrainingLab/Daily/ActiveEnergy': kcal(380),
+    '/Settings/User/Target/Energy': kcal(500),
+    '/Activity/TrainingLab/StressBalance': 72,
+    '/Activity/History/Total/0/Duration': 4.5 * 3600,
+    '/Daily/Sleep/0/Duration': 7.4 * 3600,
+    '/Settings/User/Target/Sleep': 8 * 3600,
+    '/Device/Measurement/Temperature.Measurement': celsius(21),
+    '/Fusion/Altitude': 20,
+    '/Fusion/Altitude/SeaLevelPressure': 101800,
+    '/Fusion/Altitude/PressureTrend': 1,
+    '/Outdoor/StormAlarm/Status': 0,
+    '/Multiple/AlarmClock/Status': 0,
+    '/Outdoor/Sunrise/Today': midnight + 9 * 3600 + 20 * 60,
+    '/Outdoor/Sunset/Today': midnight + 15 * 3600 + 15 * 60,
+    '/Weather/Current/ValidWeatherData.temp': celsius(3),
+    ...forecast,
+  };
+}
+
 export class Resources {
   private readonly values = new Map<string, ResourceValue>();
   private readonly onChange: (path: string) => void;

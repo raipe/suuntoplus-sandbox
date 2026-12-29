@@ -101,7 +101,8 @@ describe('templates', () => {
   it('converts the documented "name => expression" form to ES5, and nothing else', () => {
     assert.equal(arrowToFunction('ctx => f(ctx)'), '(function(ctx){return (f(ctx)\n);})');
     assert.equal(arrowToFunction(' x=>x*2 '), '(function(x){return (x*2\n);})');
-    for (const s of ['(a, b) => a', '(x) => x', 'x => { return x }', 'x =>', 'f(1)']) {
+    assert.equal(arrowToFunction('x => ( x*2 );'), arrowToFunction('x => ( x*2 )'));
+    for (const s of ['(a, b) => a', '(x) => x', 'x => { return x }', 'x =>', 'x => ;', 'f(1)']) {
       assert.throws(() => arrowToFunction(s), /unsupported script syntax/, s);
     }
   });

@@ -100,16 +100,25 @@ export {
   type GraphRangeOptions,
   type GridLabel,
 } from './runtime/graph.ts';
-export { exerciseResources, normalizePath, Resources, type ResourceValue } from './runtime/resources.ts';
+export { rangeFraction, type RangeData } from './runtime/range.ts';
+export {
+  exerciseResources,
+  normalizePath,
+  Resources,
+  watchResources,
+  type ResourceValue,
+} from './runtime/resources.ts';
 export {
   arrowToFunction,
   parseXml,
   templateEvals,
   templateGraphs,
+  templateRanges,
   templateScripts,
   type ScriptKind,
   type TemplateEval,
   type TemplateGraph,
+  type TemplateRange,
   type TemplateScript,
   type XmlElement,
 } from './runtime/template.ts';

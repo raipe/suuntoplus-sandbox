@@ -46,7 +46,8 @@ comparing versions of an app and finding what takes memory, and test on a watch 
   `getUserInterface` then returns, without the old view's `onDeactivate`. The sandbox does the same, but
   opens the new view at once (the watch, about a second later), and `this` in `onActivate` is `undefined`
   (on the watch, a number).
-- **Not simulated**: rendering (template scripts run, elements are not drawn; graphs get their data), graphs
+- **Not simulated**: rendering (template scripts run, elements are not drawn; graphs and ranges get
+  their data), ranges with a script as input, graphs
   with `get value` or `get compilation` input, or with a script or several sources as input, more than one BLE
   connection, the accelerometer, `translate`, and the `auto` and `timediff` formats. In named formats, the `!`
   pattern specifier has no effect and a value beyond the last range uses the last range; whether the watch
@@ -80,6 +81,11 @@ comparing versions of an app and finding what takes memory, and test on a watch 
   range only when there are no samples; `flexible` ends are rounded like `autoscale` ones; data that does
   not reach a fixed end moves the other end onto it. A grid label without a known value format has at most
   three significant digits.
+
+## Ranges
+
+- **Assumed**: a range fills its arc by the share of its input in `ubound`, from `arcStart`; an input above the
+  bound fills all of it. The ends of the arc are in turns, clockwise from 3 o'clock.
 
 ## Help calibrate
 
