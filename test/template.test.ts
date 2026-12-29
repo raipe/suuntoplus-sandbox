@@ -28,6 +28,15 @@ describe('templates', () => {
     assert.throws(() => parseXml('<a><b></a>'), /unexpected <\/a>/);
   });
 
+  it('keeps the order of text and child elements', () => {
+    const a = parseXml('<a>AB<br />C<![CDATA[&]]>D<b>x</b></a>').children[0]!;
+    assert.equal(a.text, 'ABC&D');
+    assert.deepEqual(
+      a.content.map((c) => (typeof c === 'string' ? c : `<${c.name}>`)),
+      ['AB', '<br>', 'C&D', '<b>'],
+    );
+  });
+
   it('finds the scripts in document order', () => {
     assert.deepEqual(
       templateScripts(TEMPLATE).map((s) => [s.kind, s.detail ?? '', s.id ?? '']),

@@ -4,6 +4,7 @@
 
 - `app.ui.ranges`: how much of its arc each `<range>` element fills.
 - `watchResources()`: sample values for what the watch knows with or without an exercise.
+- `parseXml`: `content` has an element's text and child elements in document order.
 - An `outputFormat` or `build` script may end with `;`.
 
 ## 0.1.0 (2026-12-27)

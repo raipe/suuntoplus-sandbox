@@ -13,6 +13,8 @@ export interface XmlElement {
   children: XmlElement[];
   /** Text content directly inside the element. */
   text: string;
+  /** The pieces of `text` and the child elements, in document order. */
+  content: (string | XmlElement)[];
   parent?: XmlElement;
 }
 
@@ -29,19 +31,26 @@ function decode(s: string): string {
 
 /** Parses the build's XML: elements and text only (no attributes are used in it). */
 export function parseXml(xml: string): XmlElement {
-  const root: XmlElement = { name: '#document', children: [], text: '' };
+  const root: XmlElement = { name: '#document', children: [], text: '', content: [] };
   let cur = root;
+  const addText = (text: string) => {
+    cur.text += text;
+    const last = cur.content.length - 1;
+    if (typeof cur.content[last] === 'string') cur.content[last] += text;
+    else cur.content.push(text);
+  };
   const re = /<!\[CDATA\[([\s\S]*?)\]\]>|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<\/([^>\s]+)\s*>|<([^>\s/]+)[^>]*?(\/?)>|([^<]+)/g;
   for (const m of xml.matchAll(re)) {
-    if (m[1] !== undefined) cur.text += m[1];
+    if (m[1] !== undefined) addText(m[1]);
     else if (m[2] !== undefined) {
       if (cur.name !== m[2] || !cur.parent) throw new Error(`template: unexpected </${m[2]}>`);
       cur = cur.parent;
     } else if (m[3] !== undefined) {
-      const el: XmlElement = { name: m[3], children: [], text: '', parent: cur };
+      const el: XmlElement = { name: m[3], children: [], text: '', content: [], parent: cur };
       cur.children.push(el);
+      cur.content.push(el);
       if (m[4] !== '/') cur = el;
-    } else if (m[5] !== undefined) cur.text += decode(m[5]);
+    } else if (m[5] !== undefined) addText(decode(m[5]));
   }
   if (cur !== root) throw new Error(`template: <${cur.name}> is not closed`);
   return root;
