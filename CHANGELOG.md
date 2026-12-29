@@ -5,6 +5,9 @@
 - `app.ui.ranges`: how much of its arc each `<range>` element fills.
 - `watchResources()`: sample values for what the watch knows with or without an exercise.
 - `parseXml`: `content` has an element's text and child elements in document order.
+- `app.tap(index)` runs the `onTap` scripts of a view. They are compiled with its other scripts, so the memory
+  figures of apps that have them are higher than before.
+- `viewMode` option and `app.setViewMode(mode)`: the full, low power and preview views of watch faces.
 - An `outputFormat` or `build` script may end with `;`.
 
 ## 0.1.0 (2026-12-27)

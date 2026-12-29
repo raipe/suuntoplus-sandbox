@@ -17,9 +17,10 @@
 //
 // Views: openView(template) runs the template's scripts in the app's heap, without rendering: uiView
 // onLoad, then onActivate, canvas build functions (with a drawing context that records the drawing), and
-// outputFormat scripts, twice (then once on each tick). Button handlers run with pressButton(). As on the
-// watch, each load of a view runs onLoad as a new strict function, and the view's other scripts are functions
-// in its scope: they see onLoad's variables, which are not globals and do not outlive the view.
+// outputFormat scripts, twice (then once on each tick). Button handlers run with pressButton(), onTap scripts
+// with tap(). As on the watch, each load of a view runs onLoad as a new strict function, and the view's other
+// scripts are functions in its scope: they see onLoad's variables, which are not globals and do not outlive
+// the view.
 // app.ui records what the view asks its display to show (format results, setText/setStyle, navigation,
 // drawings).
 // closeView() runs onDeactivate and drops the subscriptions the view's scripts made. unload('_cm') replaces
@@ -100,6 +101,11 @@ export interface AppOptions {
   unitSystem?: UnitSystem;
   /** CSS texts of the display, in the order they apply, for getStyle('css:<selector>', property). */
   css?: readonly string[];
+  /**
+   * What translate('[viewMode]') tells a watch face, which chooses its view by it: 0 full (default), 1 low
+   * power, 2 preview.
+   */
+  viewMode?: number;
 }
 
 export interface MemoryAmount {
@@ -209,6 +215,8 @@ interface View {
   handlers: { kind: ScriptKind; detail?: string; fn: JsRef }[];
   /** Canvas build functions in document order; fn is absent if it did not compile. */
   builds: { fn?: JsRef; id?: string }[];
+  /** onTap scripts in document order; fn is absent if it did not compile. */
+  taps: { fn?: JsRef; touchEnabled: boolean }[];
   /** Eval elements in document order, with the compiled function of an outputFormat script. */
   evals: (TemplateEval & { fn?: JsRef })[];
   /** Graph elements in document order. */
@@ -305,6 +313,7 @@ export class App {
   /** The canvas a build function is drawing on, while it runs. */
   private drawing: CanvasDrawing | undefined;
   private view: View | undefined;
+  private mode = 0;
   private readonly queue: Task[] = [];
   private readonly subscriptions = new Map<number, { path: string; fn: JsRef | undefined }>();
   private readonly timers = new Map<number, Timer>();
@@ -394,6 +403,9 @@ export class App {
         defer: (label, fn, args) => app!.enqueue({ kind: 'script', label, fn, args, release: true }),
         control: (target, command) => app!.control(target, command),
         unload: (view) => app!.unload(view),
+        get viewMode() {
+          return app!.viewMode;
+        },
         get ble() {
           return app!.appConn;
         },
@@ -422,6 +434,7 @@ export class App {
       const peripheral = options.peripheral ?? new SimulatedPeripheral();
       app = new App(engine, pkg, storage, io, log, startTime, peripheral, formatter);
       app.canvasSize = display.width;
+      app.mode = options.viewMode ?? 0;
       app.resources.set('/Settings/Unit/UnitsMode', formatter.unitSystem === 'imperial' ? 1 : 0);
       app.canvas = engine.evaluate(CANVAS_CONTEXT, { kind: 'expression', name: 'canvas', asRef: true }) as JsRef;
       app.installCanvas();
@@ -559,6 +572,7 @@ export class App {
       file,
       handlers: [],
       builds: [],
+      taps: [],
       evals: templateEvals(xml),
       graphs: templateGraphs(xml),
       ranges: templateRanges(xml),
@@ -606,6 +620,36 @@ export class App {
     const common = code !== undefined && run('onButtonEvent', [undefined, code]);
     if (this.view !== view) return common;
     return run(event) || common;
+  }
+
+  /**
+   * Runs an onTap script of the open view: the one of the element with this number, counting from 0 the
+   * elements whose onTap is not empty, in document order. Returns false if there is none, if it did not
+   * compile, or if the element's uiView has touchEnabled="false".
+   */
+  tap(index: number): boolean {
+    const { view } = this;
+    const tap = view?.taps[index];
+    if (!view || !tap?.fn || !tap.touchEnabled) return false;
+    const { fn } = tap;
+    this.guarded(`${view.file} onTap`, () => this.engine.call(fn, []));
+    return true;
+  }
+
+  /** The view mode (see AppOptions.viewMode). */
+  get viewMode(): number {
+    return this.mode;
+  }
+
+  /**
+   * Changes the view mode: closes the open view, then opens the one getUserInterface names (see
+   * openUserInterface). Does nothing if it is the mode already.
+   */
+  setViewMode(mode: number): void {
+    if (mode === this.mode) return;
+    this.closeView();
+    this.mode = mode;
+    this.openUserInterface();
   }
 
   /** Closes the open view: runs onDeactivate, drops the view's subscriptions and compiled scripts. */
@@ -829,6 +873,7 @@ export class App {
     for (const token of view.subscriptions) this.unsubscribe(token);
     for (const h of view.handlers) h.fn.release();
     for (const b of view.builds) b.fn?.release();
+    for (const t of view.taps) t.fn?.release();
     for (const e of view.evals) e.fn?.release();
   }
 
@@ -874,6 +919,11 @@ export class App {
         const keep = (fn: JsRef) => view.handlers.push({ kind: s.kind, detail: s.detail, fn });
         const params = s.kind === 'button' && s.detail?.endsWith(' onButtonEvent') ? 'target, targetData' : '';
         pieces.push({ label, source: body(s.source, params), keep });
+      }
+      if (s.kind === 'tap') {
+        const tap: View['taps'][number] = { touchEnabled: s.touchEnabled !== false };
+        view.taps.push(tap);
+        pieces.push({ label: `${file} onTap`, source: body(s.source), keep: (fn) => (tap.fn = fn) });
       }
       if (s.kind === 'build') {
         const build: View['builds'][number] = { id: s.id };

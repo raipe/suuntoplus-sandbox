@@ -46,10 +46,12 @@ comparing versions of an app and finding what takes memory, and test on a watch 
   `getUserInterface` then returns, without the old view's `onDeactivate`. The sandbox does the same, but
   opens the new view at once (the watch, about a second later), and `this` in `onActivate` is `undefined`
   (on the watch, a number).
+- **View modes, not checked on a watch**: a change of the mode runs the old view's `onDeactivate`, then opens
+  the new view, which starts anew. A view in low power is updated every second, as any other.
 - **Not simulated**: rendering (template scripts run, elements are not drawn; graphs and ranges get
   their data), ranges with a script as input, graphs
   with `get value` or `get compilation` input, or with a script or several sources as input, more than one BLE
-  connection, the accelerometer, `translate`, and the `auto` and `timediff` formats. In named formats, the `!`
+  connection, the accelerometer, `translate` (except `'[viewMode]'`), and the `auto` and `timediff` formats. In named formats, the `!`
   pattern specifier has no effect and a value beyond the last range uses the last range; whether the watch
   does the same is not known. With a real BLE device, the computer's Bluetooth stack stands in for the
   watch's: MTU, timing and how a device is chosen differ. Disconnects of a real device can go unnoticed: see
