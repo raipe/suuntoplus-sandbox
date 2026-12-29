@@ -8,6 +8,7 @@
 - `app.tap(index)` runs the `onTap` scripts of a view. They are compiled with its other scripts, so the memory
   figures of apps that have them are higher than before.
 - `viewMode` option and `app.setViewMode(mode)`: the full, low power and preview views of watch faces.
+- The variables `batteryLevel` and `powersave` of the watch's own scripts, which Suunto's battery component uses.
 - An `outputFormat` or `build` script may end with `;`.
 
 ## 0.1.0 (2026-12-27)

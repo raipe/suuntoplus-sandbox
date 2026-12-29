@@ -189,6 +189,10 @@ export function installNatives(ctx: NativeContext): void {
   conn.release();
   engine.set(g, 'enabledZappId', 0);
 
+  // Variables of the watch's own scripts. Power save is never on; App keeps batteryLevel up to date.
+  engine.set(g, 'powersave', false);
+  engine.set(g, 'batteryLevel', 0);
+
   engine.defineFunction(g, 'trace', (...args) => {
     log('trace', args.map((a) => (typeof a === 'string' ? a : describe(a))).join(' '));
     dropRefs(args);

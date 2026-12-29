@@ -117,8 +117,10 @@ on the simulated clock, `localStorage`, `evalFile`, `control(target, 'REFRESH')`
 calling script, with disconnects (101, then the watch's own reconnect: 100) and failures (112, 108, 110, 103,
 105). Notifications the app has not enabled are dropped; ones longer than 124 bytes (the watch's MTU 127 − 3)
 are delivered and logged.
-Approximated: `translate` returns its text (`'[viewMode]'`: the view mode); `formatValue` with a format it does not know (no `formats`
-given, or one not in them) returns the plain value. Recorded in `app.ui` for a display:
+Of the variables of the watch's own scripts there are `batteryLevel`, the value of `/Device/Power/BatteryLevel`
+(0 without one), and `powersave`, which is always `false`.
+Approximated: `translate` returns its text (`'[viewMode]'`: the view mode); `formatValue` with a format it does
+not know (no `formats` given, or one not in them) returns the plain value. Recorded in `app.ui` for a display:
 `setText`, `setStyle`, `navigate`, `next`, `previous`, `first`, `last`, `open`, `close`, `select`, and the canvas
 drawing calls. `getStyle('css:<selector>', property)` returns the value in the `css` option's rules for that
 exact selector (`.c-green`), the later of two unless only the earlier is `!important`; `getStyle` on an element
