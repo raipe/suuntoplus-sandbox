@@ -45,6 +45,8 @@ export interface NativeHost {
   control(target: string, command: string): boolean;
   /** unload(view): returns false if the view is not simulated. */
   unload(view: string): boolean;
+  /** What translate('[viewMode]') tells. */
+  viewMode: number;
   /** appConn's rules, over the app's peripheral. */
   ble: Ble;
   /** Where setText, setStyle and the navigation calls are recorded. */
@@ -199,9 +201,11 @@ export function installNatives(ctx: NativeContext): void {
     dropRefs(args);
   });
 
-  // translate returns its text, approximately; formatValue uses the app's formats (format.ts), and for a
-  // format they do not know returns the value as text, so apps get strings of a realistic size.
+  // translate returns the view mode, or its text, approximately; formatValue uses the app's formats
+  // (format.ts), and for a format they do not know returns the value as text, so apps get strings of a
+  // realistic size.
   engine.defineFunction(g, 'translate', (text) => {
+    if (text === '[viewMode]') return String(host.viewMode);
     log('approximated', `translate(${describe(text)})`);
     return typeof text === 'string' ? text : String(text);
   });

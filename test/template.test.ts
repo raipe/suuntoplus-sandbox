@@ -322,6 +322,81 @@ describe('views', () => {
     app.dispose();
   });
 
+  it('finds the onTap scripts that are not empty, and whether their view takes touches', () => {
+    const xml =
+      '<uiViewSet><uiView><div><onTap>a()</onTap><span><onTap> b() </onTap></span></div>' +
+      '<div><onTap> </onTap></div></uiView>' +
+      '<uiView><touchEnabled>false</touchEnabled><div><div><onTap>c()</onTap></div></div></uiView></uiViewSet>';
+    assert.deepEqual(
+      templateScripts(xml).map((s) => [s.kind, s.element, s.source, s.touchEnabled]),
+      [['tap', 'div', 'a()', true], ['tap', 'span', 'b()', true], ['tap', 'div', 'c()', false]],
+    );
+  });
+
+  it('runs an onTap by its number, in the scope of the view', async () => {
+    const xml =
+      "<uiView><onLoad>var n = 5;</onLoad><div><onTap>trace('a', n++)</onTap></div><div><onTap/></div>" +
+      "<div><onTap>trace('b', n)</onTap></div></uiView>";
+    const app = await App.load(pkg([], 'return function(){}', {}, { 't.xml': xml }));
+    assert.equal(app.tap(0), false, 'no view is open');
+    app.openView('t');
+    assert.deepEqual([app.tap(0), app.tap(1), app.tap(2), app.tap(-1)], [true, true, false, false]);
+    assert.deepEqual(traces(app), ['t.xml onTap: a 5', 't.xml onTap: b 6']);
+    app.closeView();
+    assert.equal(app.tap(0), false, 'the view is closed');
+    app.dispose();
+  });
+
+  it('logs an onTap that fails, and keeps the numbers of the others', async () => {
+    const xml =
+      '<uiView><div><onTap>)(</onTap></div><div><onTap>missing()</onTap></div>' +
+      "<div><onTap>trace('c')</onTap></div></uiView>";
+    const app = await App.load(pkg([], 'return function(){}', {}, { 't.xml': xml }));
+    app.openView('t');
+    assert.deepEqual([app.tap(0), app.tap(1), app.tap(2)], [false, true, true]);
+    const errors = app.log.filter((e) => e.kind === 'error').map((e) => [e.callback, e.text.split(':')[0]]);
+    assert.deepEqual(errors, [['t.xml onTap', 'SyntaxError'], ['t.xml onTap', 'ReferenceError']]);
+    assert.deepEqual(traces(app), ['t.xml onTap: c']);
+    app.dispose();
+  });
+
+  it('runs no onTap in a view without touch', async () => {
+    const xml = "<uiView><touchEnabled>false</touchEnabled><div><onTap>trace('a')</onTap></div></uiView>";
+    const app = await App.load(pkg([], 'return function(){}', {}, { 't.xml': xml }));
+    app.openView('t');
+    assert.equal(app.tap(0), false);
+    assert.deepEqual(traces(app), []);
+    app.dispose();
+  });
+
+  it('tells main.js the view mode, and opens its view when it changes', async () => {
+    const view = (name: string) =>
+      `<uiView><onActivate>trace('on ${name}')</onActivate><onDeactivate>trace('off ${name}')</onDeactivate></uiView>`;
+    const files = { 'v0.xml': view('v0'), 'v1.xml': view('v1') };
+    const body = "return function(){return {template:'v'+(+translate('[viewMode]'))}}";
+    const app = await App.load(pkg(['getUserInterface'], body, {}, files), { resources: { '/A': 1 } });
+    assert.equal(app.viewMode, 0);
+    app.setViewMode(1);
+    assert.equal(app.openTemplate, undefined);
+    app.setViewMode(0);
+    assert.throws(() => app.setViewMode(NaN), RangeError);
+    app.openUserInterface();
+    app.tick(3);
+    app.resources.set('/A', 2);
+    app.setViewMode(0);
+    app.setViewMode(1);
+    assert.equal(app.viewMode, 1);
+    assert.equal(app.openTemplate, 'v1.xml');
+    assert.deepEqual([app.time, app.resources.get('/A', app.time)], [3000, 2]);
+    assert.deepEqual(app.log.map((e) => e.text.split(' ').slice(-2).join(' ')), ['on v0', 'off v0', 'on v1']);
+    app.dispose();
+
+    const lowPower = await App.load(pkg(['getUserInterface'], body, {}, files), { viewMode: 1 });
+    lowPower.openUserInterface();
+    assert.equal(lowPower.openTemplate, 'v1.xml');
+    lowPower.dispose();
+  });
+
   it('runs onLoad as a strict function per load, whose scope the other view scripts share', async () => {
     const xml =
       "<uiView><onLoad>trace('load', typeof this, typeof arguments, typeof n);var n = 1;" +

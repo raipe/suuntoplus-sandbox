@@ -7,6 +7,7 @@
 //   build (canvas objects)            `ctx => expr`, called with a drawing context
 //   outputFormat "script x => expr"   called with the eval element's input value
 //   onClick, onLongPressStart, ...    button handlers (in <userInput><pushButton>)
+//   onTap                             program code, of any element
 
 export interface XmlElement {
   name: string;
@@ -56,7 +57,7 @@ export function parseXml(xml: string): XmlElement {
   return root;
 }
 
-export type ScriptKind = 'onLoad' | 'onActivate' | 'onDeactivate' | 'build' | 'button';
+export type ScriptKind = 'onLoad' | 'onActivate' | 'onDeactivate' | 'build' | 'button' | 'tap';
 
 export interface TemplateScript {
   kind: ScriptKind;
@@ -68,6 +69,8 @@ export interface TemplateScript {
   detail?: string;
   /** build: the object's id, for control('#id', 'REFRESH'). */
   id?: string;
+  /** tap: false if the element is in a uiView whose touchEnabled is false. */
+  touchEnabled?: boolean;
 }
 
 const PROGRAM_EVENTS = new Set(['onLoad', 'onActivate', 'onDeactivate']);
@@ -80,20 +83,23 @@ function childText(el: XmlElement, name: string): string | undefined {
 /** The scripts of a template, in document order. */
 export function templateScripts(xml: string): TemplateScript[] {
   const out: TemplateScript[] = [];
-  const walk = (el: XmlElement) => {
+  const walk = (el: XmlElement, touchEnabled: boolean) => {
+    if (el.name === 'uiView' && childText(el, 'touchEnabled') === 'false') touchEnabled = false;
     for (const c of el.children) {
       const source = c.text.trim();
       if (PROGRAM_EVENTS.has(c.name) && c.children.length === 0 && source) {
         out.push({ kind: c.name as ScriptKind, source, element: el.name });
+      } else if (c.name === 'onTap' && c.children.length === 0 && source) {
+        out.push({ kind: 'tap', source, element: el.name, touchEnabled });
       } else if (c.name === 'build' && el.name === 'object' && source) {
         out.push({ kind: 'build', source, element: el.name, detail: childText(el, 'type'), id: childText(el, 'id') });
       } else if (el.name === 'pushButton' && /^on[A-Z]/.test(c.name) && !NOT_HANDLERS.has(c.name) && source) {
         out.push({ kind: 'button', source, element: el.name, detail: `${childText(el, 'name') ?? '?'} ${c.name}` });
       }
-      walk(c);
+      walk(c, touchEnabled);
     }
   };
-  walk(parseXml(xml));
+  walk(parseXml(xml), true);
   return out;
 }
 

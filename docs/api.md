@@ -60,6 +60,10 @@ app.dispose();
   (`target` is `undefined`), then the event's own handler, and returns whether there was either.
   `openUserInterface()` calls `getUserInterface` and opens the template it names (an error is logged if the
   package has none by that name), and returns its result.
+  `tap(index)` runs the `onTap` of an element: the number `index`, from 0, of those that have one, in document
+  order. It returns whether there was one to run; in a view with `touchEnabled="false"` there is none.
+  `setViewMode(mode)` changes what `translate('[viewMode]')` returns (0 full, 1 low power, 2 preview; at load,
+  the `viewMode` option) and, if a view is open, opens the one that `getUserInterface` then names.
   Each load of a view runs its `onLoad` as a new strict function whose variables the view's other scripts
   share. `unload('_cm')` in a script opens the template that `getUserInterface` then returns.
   `app.ui` records what the view asks its display to show, without drawing it: `formats` (what each eval
@@ -113,7 +117,7 @@ on the simulated clock, `localStorage`, `evalFile`, `control(target, 'REFRESH')`
 calling script, with disconnects (101, then the watch's own reconnect: 100) and failures (112, 108, 110, 103,
 105). Notifications the app has not enabled are dropped; ones longer than 124 bytes (the watch's MTU 127 − 3)
 are delivered and logged.
-Approximated: `translate` returns its text; `formatValue` with a format it does not know (no `formats`
+Approximated: `translate` returns its text (`'[viewMode]'`: the view mode); `formatValue` with a format it does not know (no `formats`
 given, or one not in them) returns the plain value. Recorded in `app.ui` for a display:
 `setText`, `setStyle`, `navigate`, `next`, `previous`, `first`, `last`, `open`, `close`, `select`, and the canvas
 drawing calls. `getStyle('css:<selector>', property)` returns the value in the `css` option's rules for that
