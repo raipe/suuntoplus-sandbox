@@ -182,6 +182,7 @@ export interface MemoryReport {
 }
 
 const DEFAULT_BATTERY_PERCENT = 42;
+const BATTERY_PATH = '/Device/Power/BatteryLevel';
 const DEFAULT_START_TIME = 1780300800; // 2026-06-01T08:00:00Z
 const EVENT_PATH = '/Zapp/0/Event';
 const LAP_PATH = '/Activity/Trigger';
@@ -443,7 +444,7 @@ export class App {
       const localStart = start + (options.utcOffset ?? 0);
       app.resources.set('/Dev/Time/LocalTime', (t) => localStart + Math.floor(t / 1000));
       app.resources.set('/Dev/Time/LocalTime/Min', (t) => Math.floor((localStart + Math.floor(t / 1000)) / 60) * 60);
-      app.resources.set('/Device/Power/BatteryLevel', DEFAULT_BATTERY_PERCENT);
+      app.resources.set(BATTERY_PATH, DEFAULT_BATTERY_PERCENT);
       for (const [path, value] of Object.entries(options.resources ?? {})) app.resources.set(path, value);
       for (const [name, value] of Object.entries(options.inputs ?? {})) app.setInput(name, value);
       for (const d of pkg.manifest.in ?? []) {
@@ -1141,6 +1142,7 @@ export class App {
   /** A resource may have changed: update inputs fed from it and notify subscribers. */
   private resourceChanged(path: string): void {
     const value = this.resources.get(path, this.timeMs);
+    if (path === BATTERY_PATH && value !== undefined) this.engine.set(this.engine.global, 'batteryLevel', value);
     const k = key(value);
     if (this.delivered.get(path) === k) return;
     this.delivered.set(path, k);

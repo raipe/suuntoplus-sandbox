@@ -37,6 +37,35 @@ describe('watchResources', () => {
   });
 });
 
+describe('globals of the watch', () => {
+  const body = 'return function(){return [powersave, batteryLevel]}';
+
+  it('has power save off, and the battery level of its resource', async () => {
+    const app = await load(['onLoad'], body);
+    assert.deepEqual(app.call('onLoad'), [false, 42]);
+    app.resources.set('/Device/Power/BatteryLevel', 7);
+    assert.deepEqual(app.call('onLoad'), [false, 7]);
+    app.dispose();
+  });
+
+  it('has the battery level given at load, also when it changes with time', async () => {
+    const level = (ms: number) => 80 - ms / 1000;
+    const app = await load(['onLoad'], body, {}, { resources: { '/Device/Power/BatteryLevel': level } });
+    assert.deepEqual(app.call('onLoad'), [false, 80]);
+    app.tick(3);
+    assert.deepEqual(app.call('onLoad'), [false, 77]);
+    app.dispose();
+  });
+
+  it('does not count them as memory of the app', async () => {
+    const app = await load([], 'return function(){}');
+    const before = app.checkpoint('before').live;
+    app.resources.set('/Device/Power/BatteryLevel', 7);
+    assert.equal(app.checkpoint('after').live, before);
+    app.dispose();
+  });
+});
+
 describe('resources', () => {
   it('normalizes paths', () => {
     assert.equal(normalizePath('Zapp/{zapp_index}/Output/x'), '/Zapp/0/Output/x');
