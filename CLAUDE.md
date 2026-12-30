@@ -13,6 +13,10 @@ project. Don't document the reasons behind tooling or dependency choices,
 workarounds, or version quirks there. Put those in the commit message, or in a
 code comment next to the setting they explain.
 
+CHANGELOG.md is a short, high-level list of what changed for users since the last release. Group
+related changes into one line, and leave out details that are in docs/ or the commit messages.
+Always mention changes that break existing code or change results, such as memory figures.
+
 ## Comments, documentation and commit messages
 
 Don't write unnecessary comments. If a comment doesn't add any value, it's unnecessary maintenance
