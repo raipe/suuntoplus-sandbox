@@ -6,8 +6,10 @@
 // list them), trace, systemEvent, getStyle('css:<selector>', property) from the display's CSS rules.
 // Approximated: translate (returns its argument), formatValue with a format the app's spec does not know
 // (returns the value as text).
-// Recorded in app.ui (see ui.ts), with no other effect: setText, setStyle, navigate, next, previous,
-// first, last, open, close, select.
+// Recorded in app.ui (see ui.ts), with no other effect: setText, setStyle, setVis (as the visibility style),
+// gaugeControl (as rotations), navigate, next, previous, first, last, open, close, select.
+// transformation(), a value for setStyle's TRANSFORMCONTENT, reaches app.ui as a CSS transform of its rotate
+// calls. The reference lists neither it nor setVis, but the watch has both.
 // Everything else in the SuuntoPlus reference is a stub that records the call and returns undefined, so
 // apps run and the report shows what they needed.
 // Removed: Date, JSON, RegExp. Apps on the watch have none (typeof is "undefined" in main.js and in template
@@ -67,7 +69,20 @@ export interface NativeContext {
 }
 
 /** Native functions from the SuuntoPlus reference that are not simulated yet. */
-const STUBS = ['playIndication', 'gaugeControl'] as const;
+const STUBS = ['playIndication'] as const;
+
+const DAY_S = 24 * 60 * 60;
+
+/** Turns clockwise for a gaugeControl value, by its unit. The units of time take seconds since 1970, local time. */
+const TURNS: Partial<Record<string, (value: number) => number>> = {
+  radian: (v) => v / (2 * Math.PI),
+  degree: (v) => v / 360,
+  portion: (v) => v,
+  second: (v) => (v % 60) / 60,
+  minute: (v) => (v % 3600) / 3600,
+  hour: (v) => (v % (DAY_S / 2)) / (DAY_S / 2),
+  'hour 24': (v) => (v % DAY_S) / DAY_S,
+};
 
 export function describe(v: JsValue): string {
   if (v instanceof JsRef) return '[function]';
@@ -87,6 +102,65 @@ function dropRefs(args: JsValue[]): void {
 
 function newObject(engine: Engine): JsRef {
   return engine.evaluate('({})', { kind: 'expression', asRef: true }) as JsRef;
+}
+
+const TRANSFORMATION_FACTORY = `(function (stub) {
+  var p = {};
+  p.rotate = function (turns) {
+    this[0] += (this[0] ? ' ' : '') + 'rotate(' + Number(turns) + 'turn)';
+    return this;
+  };
+  function stubbed(name) {
+    return function () {
+      stub(name, Array.prototype.slice.call(arguments));
+      return this;
+    };
+  }
+  p.translate = stubbed('translate');
+  p.scale = stubbed('scale');
+  p.skew = stubbed('skew');
+  p.apply = function () {
+    if (arguments.length === 0) throw new TypeError('transformation().apply needs arguments');
+    stub('apply', Array.prototype.slice.call(arguments));
+  };
+  function noValue() {
+    throw new TypeError('a transformation has no string or number value');
+  }
+  Object.defineProperty(p, 'toString', { value: noValue });
+  Object.defineProperty(p, 'valueOf', { value: noValue });
+  return function () {
+    var t = Object.create(p);
+    t[0] = '';
+    return t;
+  };
+})`;
+
+/** A function that makes transformation objects; `stub` receives the calls to their stubbed methods. */
+function makeTransformationFactory(engine: Engine, stub: (name: string, args: JsValue[]) => void): JsRef {
+  const holder = newObject(engine);
+  try {
+    engine.defineFunction(holder, 'stub', (name, args) => stub(String(name), Array.isArray(args) ? args : []));
+    const stubFn = engine.get(holder, 'stub', { asRef: true }) as JsRef;
+    const outer = engine.evaluate(TRANSFORMATION_FACTORY, { kind: 'expression', asRef: true }) as JsRef;
+    try {
+      return engine.call(outer, [stubFn], { asRef: true }) as JsRef;
+    } finally {
+      outer.release();
+      stubFn.release();
+    }
+  } finally {
+    holder.release();
+  }
+}
+
+/** The CSS transform in a transformation object, as a native receives it (its own properties copied). */
+function transformText(v: JsValue): string | undefined {
+  if (typeof v !== 'object' || v === null || v instanceof JsRef || Array.isArray(v) || v instanceof Uint8Array) {
+    return undefined;
+  }
+  const keys = Object.keys(v);
+  const css = (v as Record<string, JsValue>)[0];
+  return keys.length === 1 && keys[0] === '0' && typeof css === 'string' ? css : undefined;
 }
 
 export function installNatives(ctx: NativeContext): void {
@@ -244,9 +318,54 @@ export function installNatives(ctx: NativeContext): void {
     host.ui.setText(text(target), text(value));
   });
   engine.defineFunction(g, 'setStyle', (target, property, value, ...rest) => {
-    log('ui', `setStyle(${[target, property, value, ...rest].map(describe).join(', ')})`);
+    const style = transformText(value) ?? value;
+    log('ui', `setStyle(${[target, property, style, ...rest].map(describe).join(', ')})`);
     dropRefs([target, property, value, ...rest]);
-    host.ui.setStyle(text(target), text(property), text(value));
+    host.ui.setStyle(text(target), text(property), text(style));
+  });
+  engine.defineFunction(g, 'setVis', (target, visible, ...rest) => {
+    log('ui', `setVis(${[target, visible, ...rest].map(describe).join(', ')})`);
+    const visibility = visible ? 'VISIBLE' : 'HIDDEN';
+    dropRefs([target, visible, ...rest]);
+    host.ui.setStyle(text(target), 'visibility', visibility);
+  });
+  // gaugeControl(target, value, unit, id, unit, id, ...): turns the elements with these ids in the target, or
+  // without an id the target itself. The value 'local' is the local time.
+  engine.defineFunction(g, 'gaugeControl', (target, value, ...units) => {
+    const call = `gaugeControl(${[target, value, ...units].map(describe).join(', ')})`;
+    log('ui', call);
+    dropRefs([target, value, ...units]);
+    const number = value === 'local' ? host.getResource('/Dev/Time/LocalTime') : value;
+    if (typeof number !== 'number' || !Number.isFinite(number)) {
+      log('unimplemented', `${call}: the value is not a number`);
+      return;
+    }
+    if (units.length === 0) units = ['radian'];
+    for (let i = 0; i < units.length; i += 2) {
+      const turns = TURNS[text(units[i])]?.(number);
+      if (turns === undefined) {
+        log('unimplemented', `${call}: unit ${describe(units[i])}`);
+        continue;
+      }
+      const id = units[i + 1];
+      const turned = id === undefined ? text(target) : `${text(target)} #${text(id)}`;
+      host.ui.rotate(turned, turns * 360);
+    }
+  });
+  // transformation(): a new object each call. Its methods but apply return the object, so calls chain. Its
+  // property 0 holds the CSS transform that rotate builds. As on the watch, turning it into a string or
+  // number, or apply without arguments, throws a TypeError. translate, scale, skew and apply are stubs;
+  // apply returns undefined. Made on the first call, so apps that never call it use no memory for it.
+  let createTransformation: JsRef | undefined;
+  engine.defineFunction(g, 'transformation', (...args) => {
+    dropRefs(args);
+    createTransformation ??= makeTransformationFactory(engine, (name, stubArgs) => {
+      log('unimplemented', `transformation().${name}(${stubArgs.map(describe).join(', ')})`);
+      dropRefs(stubArgs);
+    });
+    const t = engine.call(createTransformation, [], { asRef: true }) as JsRef;
+    engine.releaseLater(t);
+    return t;
   });
   // getStyle('css:.c-green', 'color'): the value in the CSS rules for that selector. An element's style
   // (getStyle('#id', ...)) depends on its layout and is not simulated.

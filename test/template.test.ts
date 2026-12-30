@@ -219,6 +219,98 @@ describe('views', () => {
     app.dispose();
   });
 
+  it('setVis sets visibility, and a transformation is a CSS rotation in turns', async () => {
+    const xml =
+      "<uiView><onLoad>setVis('#a', 1);setVis('#b', false);" +
+      "setStyle('#c', 'TRANSFORMCONTENT', transformation().rotate(.5))</onLoad></uiView>";
+    const app = await App.load(pkg([], 'return function(){}', {}, { 't.xml': xml }));
+    app.openView('t');
+    assert.deepEqual(app.log.filter((e) => e.kind === 'error'), []);
+    assert.equal(app.ui.styles.get('#a')?.get('visibility'), 'VISIBLE');
+    assert.equal(app.ui.styles.get('#b')?.get('visibility'), 'HIDDEN');
+    assert.equal(app.ui.styles.get('#c')?.get('TRANSFORMCONTENT'), 'rotate(0.5turn)');
+    app.dispose();
+  });
+
+  it('a transformation is a new object each call, chains, and has no string value, as on the watch', async () => {
+    const script = [
+      'var a = transformation(), b = transformation();',
+      "systemEvent('same ', '' + (a === b));",
+      'a.foo = 1;',
+      "systemEvent('shared ', '' + transformation().foo);",
+      "systemEvent('direct ', typeof transformation().rotate(.5));",
+      "try { '' + a.rotate(.5); } catch (e) { systemEvent('value ', e.name); }",
+      "systemEvent('self ', '' + (a.rotate(.5) === a));",
+      "var k = ''; for (var p in transformation()) k += p + ',';",
+      "systemEvent('keys ', k);",
+      "systemEvent('chain ', '' + (a.translate(1, 2) === a && a.scale(2) === a && a.skew(.1) === a));",
+      "try { a.apply(); } catch (e) { systemEvent('apply ', e.name); }",
+      "setStyle('#c', 'TRANSFORMCONTENT', transformation().rotate(.25).rotate(-.5));",
+      "setStyle('#d', 'TRANSFORMCONTENT', transformation().translate(1, 2).rotate(.5));",
+    ].join('\n');
+    const xml = `<uiView><onLoad>${script}</onLoad></uiView>`;
+    const app = await App.load(pkg([], 'return function(){}', {}, { 't.xml': xml }));
+    app.openView('t');
+    assert.deepEqual(app.log.filter((e) => e.kind === 'error'), []);
+    assert.deepEqual(
+      app.log.filter((e) => e.kind === 'systemEvent').map((e) => e.text),
+      ['same false', 'shared undefined', 'direct object', 'value TypeError', 'self true',
+        'keys 0,rotate,translate,scale,skew,apply,', 'chain true', 'apply TypeError'],
+    );
+    assert.equal(app.ui.styles.get('#c')?.get('TRANSFORMCONTENT'), 'rotate(0.25turn) rotate(-0.5turn)');
+    assert.equal(app.ui.styles.get('#d')?.get('TRANSFORMCONTENT'), 'rotate(0.5turn)');
+    assert.deepEqual(
+      app.log.filter((e) => e.kind === 'unimplemented').map((e) => e.text),
+      ['transformation().translate(1, 2)', 'transformation().scale(2)', 'transformation().skew(0.1)',
+        'transformation().translate(1, 2)'],
+    );
+    app.dispose();
+  });
+
+  it('gaugeControl turns an element, or elements in it, by an angle or a time of day', async () => {
+    const calls = [
+      "gaugeControl('#rad', Math.PI, 'radian')",
+      "gaugeControl('#default', Math.PI)",
+      "gaugeControl('#deg', 45, 'degree')",
+      "gaugeControl('#part', 0.25, 'portion')",
+      // 15:30:30
+      "gaugeControl('#clock', 55830, 'hour', 'h', 'minute', 'm', 'second', 's')",
+      "gaugeControl('#day', 55830, 'hour 24')",
+      "gaugeControl('#local', 'local', 'hour 24')",
+      "gaugeControl('#none', undefined, 'degree')",
+      "gaugeControl('#text', '90', 'degree')",
+      "gaugeControl('#typo', 90, 'degrees', 'a', 'degree', 'b')",
+    ];
+    const xml = `<uiView><onLoad>${calls.join(';')}</onLoad></uiView>`;
+    const app = await App.load(pkg([], 'return function(){}', {}, { 't.xml': xml }), {
+      resources: { '/Dev/Time/LocalTime': 86400 * 3 + 21600 },
+    });
+    app.openView('t');
+    assert.deepEqual(
+      app.log.filter((e) => e.kind !== 'ui').map((e) => `${e.kind}: ${e.text}`),
+      [
+        'unimplemented: gaugeControl("#none", undefined, "degree"): the value is not a number',
+        'unimplemented: gaugeControl("#text", "90", "degree"): the value is not a number',
+        'unimplemented: gaugeControl("#typo", 90, "degrees", "a", "degree", "b"): unit "degrees"',
+      ],
+    );
+    assert.deepEqual(Object.fromEntries(app.ui.rotations), {
+      '#rad': 180,
+      '#default': 180,
+      '#deg': 45,
+      '#part': 90,
+      '#clock #h': 105.25,
+      '#clock #m': 183,
+      '#clock #s': 180,
+      '#day': 232.625,
+      '#local': 90,
+      '#typo #b': 90,
+    });
+    app.closeView();
+    assert.equal(app.ui.rotations.size, 0);
+    app.dispose();
+  });
+
   it('getStyle reads CSS rules by selector; element styles are not simulated', async () => {
     const xml =
       "<uiView><onActivate>setText('#c', getStyle('css:.c-green', 'color'));" +

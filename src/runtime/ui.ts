@@ -2,7 +2,8 @@
 //
 //   formats    what each eval element shows, in document order (see format.ts)
 //   texts      setText(target, text), latest per target
-//   styles     setStyle(target, property, value), latest per target and property
+//   styles     setStyle(target, property, value) and setVis(target, visible), latest per target and property
+//   rotations  gaugeControl(target, value, unit, id, ...), in degrees clockwise, latest per target
 //   commands   navigate/next/previous/first/last/open/close/select calls, in order, until taken
 //   canvases   the drawing calls of each canvas build function's latest run
 //   graphs     each graph element's samples, range and grid labels (see graph.ts)
@@ -99,6 +100,8 @@ export class UiState {
   formats: FormattedValue[] = [];
   readonly texts = new Map<string, string>();
   readonly styles = new Map<string, Map<string, string>>();
+  /** By target: the one of the call, or for an element in it "<target> #<id>". */
+  readonly rotations = new Map<string, number>();
   /** By canvas build function, in document order. */
   canvases: CanvasDrawing[] = [];
   /** By graph element, in document order; replaced, never changed, when a graph changes. */
@@ -117,6 +120,10 @@ export class UiState {
     props.set(property, value);
   }
 
+  rotate(target: string, degrees: number): void {
+    this.rotations.set(target, degrees);
+  }
+
   command(kind: UiCommandKind, target: string, args: JsValue[]): void {
     this.commands.push({ kind, target, args });
   }
@@ -132,6 +139,7 @@ export class UiState {
     this.formats = [];
     this.texts.clear();
     this.styles.clear();
+    this.rotations.clear();
     this.canvases = [];
     this.graphs = [];
     this.ranges = [];
