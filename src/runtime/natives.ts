@@ -6,8 +6,10 @@
 // list them), trace, systemEvent, getStyle('css:<selector>', property) from the display's CSS rules.
 // Approximated: translate (returns its argument), formatValue with a format the app's spec does not know
 // (returns the value as text).
-// Recorded in app.ui (see ui.ts), with no other effect: setText, setStyle, navigate, next, previous,
-// first, last, open, close, select.
+// Recorded in app.ui (see ui.ts), with no other effect: setText, setStyle, setVis (as the visibility style),
+// gaugeControl (as rotations), navigate, next, previous, first, last, open, close, select.
+// transformation().rotate(turns), a value for setStyle's TRANSFORMCONTENT, is a CSS transform. The reference
+// lists neither it nor setVis, but the watch has both.
 // Everything else in the SuuntoPlus reference is a stub that records the call and returns undefined, so
 // apps run and the report shows what they needed.
 // Removed: Date, JSON, RegExp. Apps on the watch have none (typeof is "undefined" in main.js and in template
@@ -67,7 +69,20 @@ export interface NativeContext {
 }
 
 /** Native functions from the SuuntoPlus reference that are not simulated yet. */
-const STUBS = ['playIndication', 'gaugeControl'] as const;
+const STUBS = ['playIndication'] as const;
+
+const DAY_S = 24 * 60 * 60;
+
+/** Turns clockwise for a gaugeControl value, by its unit. The units of time take seconds since 1970, local time. */
+const TURNS: Partial<Record<string, (value: number) => number>> = {
+  radian: (v) => v / (2 * Math.PI),
+  degree: (v) => v / 360,
+  portion: (v) => v,
+  second: (v) => (v % 60) / 60,
+  minute: (v) => (v % 3600) / 3600,
+  hour: (v) => (v % (DAY_S / 2)) / (DAY_S / 2),
+  'hour 24': (v) => (v % DAY_S) / DAY_S,
+};
 
 export function describe(v: JsValue): string {
   if (v instanceof JsRef) return '[function]';
@@ -247,6 +262,37 @@ export function installNatives(ctx: NativeContext): void {
     log('ui', `setStyle(${[target, property, value, ...rest].map(describe).join(', ')})`);
     dropRefs([target, property, value, ...rest]);
     host.ui.setStyle(text(target), text(property), text(value));
+  });
+  engine.defineFunction(g, 'setVis', (target, visible, ...rest) => {
+    log('ui', `setVis(${[target, visible, ...rest].map(describe).join(', ')})`);
+    const visibility = visible ? 'VISIBLE' : 'HIDDEN';
+    dropRefs([target, visible, ...rest]);
+    host.ui.setStyle(text(target), 'visibility', visibility);
+  });
+  // gaugeControl(target, value, unit, id, unit, id, ...): turns the elements with these ids in the target, or
+  // without an id the target itself. The value 'local' is the local time.
+  engine.defineFunction(g, 'gaugeControl', (target, value, ...units) => {
+    log('ui', `gaugeControl(${[target, value, ...units].map(describe).join(', ')})`);
+    dropRefs([target, value, ...units]);
+    const number = value === 'local' ? host.getResource('/Dev/Time/LocalTime') : value;
+    if (typeof number !== 'number' || !Number.isFinite(number)) return;
+    if (units.length === 0) units = ['radian'];
+    for (let i = 0; i < units.length; i += 2) {
+      const turns = TURNS[text(units[i])]?.(number);
+      if (turns === undefined) continue;
+      const id = units[i + 1];
+      const turned = id === undefined ? text(target) : `${text(target)} #${text(id)}`;
+      host.ui.rotate(turned, turns * 360);
+    }
+  });
+  const transform = newObject(engine);
+  engine.defineFunction(transform, 'rotate', (turns, ...rest) => {
+    dropRefs([turns, ...rest]);
+    return `rotate(${Number(turns)}turn)`;
+  });
+  engine.defineFunction(g, 'transformation', (...args) => {
+    dropRefs(args);
+    return transform;
   });
   // getStyle('css:.c-green', 'color'): the value in the CSS rules for that selector. An element's style
   // (getStyle('#id', ...)) depends on its layout and is not simulated.

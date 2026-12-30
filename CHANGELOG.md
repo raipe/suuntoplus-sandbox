@@ -4,6 +4,7 @@
 
 - Watch face support: view modes, taps, and sample values for what the watch knows without an exercise.
 - More details of what views show: how full `<range>` elements are, and the order of text and child elements.
+- Templates can hide and turn elements with `setVis`, `gaugeControl` and `transformation()`.
 - `onTap` scripts now count towards an app's memory, so some figures are higher than before.
 - `app.usedResources()` tells which resources an app has read.
 

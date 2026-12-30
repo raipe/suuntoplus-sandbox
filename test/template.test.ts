@@ -219,6 +219,53 @@ describe('views', () => {
     app.dispose();
   });
 
+  it('setVis sets visibility, and a transformation is a CSS rotation in turns', async () => {
+    const xml =
+      "<uiView><onLoad>setVis('#a', 1);setVis('#b', false);" +
+      "setStyle('#c', 'TRANSFORMCONTENT', transformation().rotate(.5))</onLoad></uiView>";
+    const app = await App.load(pkg([], 'return function(){}', {}, { 't.xml': xml }));
+    app.openView('t');
+    assert.deepEqual(app.log.filter((e) => e.kind === 'error'), []);
+    assert.equal(app.ui.styles.get('#a')?.get('visibility'), 'VISIBLE');
+    assert.equal(app.ui.styles.get('#b')?.get('visibility'), 'HIDDEN');
+    assert.equal(app.ui.styles.get('#c')?.get('TRANSFORMCONTENT'), 'rotate(0.5turn)');
+    app.dispose();
+  });
+
+  it('gaugeControl turns an element, or elements in it, by an angle or a time of day', async () => {
+    const calls = [
+      "gaugeControl('#rad', Math.PI, 'radian')",
+      "gaugeControl('#default', Math.PI)",
+      "gaugeControl('#deg', 45, 'degree')",
+      "gaugeControl('#part', 0.25, 'portion')",
+      // 15:30:30
+      "gaugeControl('#clock', 55830, 'hour', 'h', 'minute', 'm', 'second', 's')",
+      "gaugeControl('#day', 55830, 'hour 24')",
+      "gaugeControl('#local', 'local', 'hour 24')",
+      "gaugeControl('#none', undefined, 'degree')",
+    ];
+    const xml = `<uiView><onLoad>${calls.join(';')}</onLoad></uiView>`;
+    const app = await App.load(pkg([], 'return function(){}', {}, { 't.xml': xml }), {
+      resources: { '/Dev/Time/LocalTime': 86400 * 3 + 21600 },
+    });
+    app.openView('t');
+    assert.deepEqual(app.log.filter((e) => e.kind !== 'ui'), []);
+    assert.deepEqual(Object.fromEntries(app.ui.rotations), {
+      '#rad': 180,
+      '#default': 180,
+      '#deg': 45,
+      '#part': 90,
+      '#clock #h': 105.25,
+      '#clock #m': 183,
+      '#clock #s': 180,
+      '#day': 232.625,
+      '#local': 90,
+    });
+    app.closeView();
+    assert.equal(app.ui.rotations.size, 0);
+    app.dispose();
+  });
+
   it('getStyle reads CSS rules by selector; element styles are not simulated', async () => {
     const xml =
       "<uiView><onActivate>setText('#c', getStyle('css:.c-green', 'color'));" +

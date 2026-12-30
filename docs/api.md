@@ -69,12 +69,13 @@ app.dispose();
   share. `unload('_cm')` in a script opens the template that `getUserInterface` then returns.
   `app.ui` records what the view asks its display to show, without drawing it: `formats` (what each eval
   shows, in document order: an `outputFormat` script's result, or the input's value and its formatted
-  text), `texts` and `styles` (from `setText` and `setStyle`, by target), `takeCommands()` (`navigate`,
-  `next`, `previous`, ... since the last call), `canvases` (the drawing calls of each canvas build,
-  with the drawing state) and `graphs` (per graph element: its last 30 samples, one per tick, the Y range
-  and the grid labels; only `subscribe` graphs have samples, others say why in `unsupported`; `noMarks` says
-  why a watch would draw only the grid), and `ranges` (per range element: the ends of its arc and the filled
-  `fraction` of it, updated at each tick; `unsupported` says why there is none).
+  text), `texts` and `styles` (from `setText` and `setStyle`, by target), `rotations` (from `gaugeControl`:
+  degrees clockwise by target, `#gauge` or for an element in it `#gauge #hand`), `takeCommands()` (`navigate`,
+  `next`, `previous`, ... since the last call), `canvases` (the drawing calls of each canvas build, with the
+  drawing state) and `graphs` (per graph element: its last 30 samples, one per tick, the Y range and the grid
+  labels; only `subscribe` graphs have samples, others say why in `unsupported`; `noMarks` says why a watch
+  would draw only the grid), and `ranges` (per range element: the ends of its arc and the filled `fraction` of
+  it, updated at each tick; `unsupported` says why there is none).
   `graphRange` and `gridLabels` compute the range and labels on their own.
 
 ### Memory
@@ -122,11 +123,12 @@ Of the variables of the watch's own scripts there are `batteryLevel`, the value 
 and `powersave`, which is always `false`.
 Approximated: `translate` returns its text (`'[viewMode]'`: the view mode); `formatValue` with a format it does
 not know (no `formats` given, or one not in them) returns the plain value. Recorded in `app.ui` for a display:
-`setText`, `setStyle`, `navigate`, `next`, `previous`, `first`, `last`, `open`, `close`, `select`, and the canvas
-drawing calls. `getStyle('css:<selector>', property)` returns the value in the `css` option's rules for that
-exact selector (`.c-green`), the later of two unless only the earlier is `!important`; `getStyle` on an element
-(`#id`) is a stub. The other functions of the SuuntoPlus reference (`playIndication`, ...) are stubs that log
-the call.
+`setText`, `setStyle`, `setVis` (as the style `visibility`), `gaugeControl`, `navigate`, `next`, `previous`,
+`first`, `last`, `open`, `close`, `select`, and the canvas drawing calls. `transformation().rotate(turns)`,
+for the style `TRANSFORMCONTENT`, gives a CSS transform, such as `rotate(0.5turn)`.
+`getStyle('css:<selector>', property)` returns the value in the `css` option's rules for that exact selector
+(`.c-green`), the later of two unless only the earlier is `!important`; `getStyle` on an element (`#id`) is a
+stub. The other functions of the SuuntoPlus reference (`playIndication`, ...) are stubs that log the call.
 
 ## Engine
 
